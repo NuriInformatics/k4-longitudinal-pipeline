@@ -123,7 +123,9 @@ Setelah baseline issue selesai untuk repo dan studi yang sama:
 podman compose run --rm worker issue-events --repo honojs/hono --page-size 10 --max-pages 1
 ```
 
-Lanjutkan dengan `resume` dan run ID yang sama. Run baru memindai ulang endpoint event repo dari awal, tanpa filter `since` atau jendela studi. Event dideduplikasi berdasarkan ID; nama label disimpan seperti pada respons pertama yang terintegrasi, bukan klaim bahwa GitHub selalu mengembalikan nama asli. Event PR dan tipe lain hanya tersimpan di raw. `tasks[].unmatched_events` menghitung entri event yang tidak dapat ditautkan ke issue lokal. Sinkronkan issue lalu mulai run event baru untuk mencoba menautkannya; `completed` hanya berarti Link terakhir tercapai, bukan cakupan riwayat lengkap. Run event tidak mengubah label terkini atau cursor incremental issue.
+Lanjutkan dengan `resume` dan run ID yang sama. Run baru memindai ulang endpoint event repo dari awal, tanpa filter `since` atau jendela studi. Event dideduplikasi berdasarkan ID; nama label disimpan seperti pada respons pertama yang terintegrasi. Event PR dan tipe lain hanya tersimpan di raw. `tasks[].unmatched_events` menghitung entri event yang tidak dapat ditautkan ke issue lokal. Sinkronkan issue lalu mulai run event baru untuk mencoba menautkannya. Run event tidak mengubah label terkini atau cursor incremental issue.
+
+**Jangan pakai `completed` sebagai bukti riwayat lengkap.** Probe dengan `per_page=100` pada 1 Desember 2026 menemukan halaman 300 sebagai batas pada Hono, n8n, dan Prisma; halaman 301 ditolak HTTP 422. Sampel endpoint per issue mengembalikan event lebih lama. Rekonsiliasi per issue belum tersedia. Uji live Elysia memverifikasi dua halaman via `issue-events` dan `resume`, bukan cakupan studi.
 
 PostgreSQL tidak mengekspos port host. Volume database tetap dipertahankan. Skema atau tabel staging lama, jika ada, tidak dihapus dan tidak dipakai worker baru. Mengganti environment tidak mengganti password role pada volume yang sudah diinisialisasi.
 
@@ -145,4 +147,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Berikutnya audit cakupan event pada empat repositori, lalu PR, review, dan relasi PR–issue. Audit pagination tidak membuktikan cakupan lengkap; rekonsiliasi masih diperlukan. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Berikutnya rekonsiliasi event per issue, lalu PR, review, dan relasi PR–issue. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
