@@ -56,12 +56,12 @@ def upsert_issues(db: Connection[DictRow], records: list[dict], raw: dict) -> No
     for item in records:
         user = item.get("user")
         if user:
-            _upsert_account(db, user, raw)
+            upsert_account(db, user, raw)
         if _upsert_issue(db, repository_id, item, user["id"] if user else None, raw):
             _sync_issue_labels(db, repository_id, item, raw)
 
 
-def _upsert_account(db: Connection[DictRow], user: dict, raw: dict) -> None:
+def upsert_account(db: Connection[DictRow], user: dict, raw: dict) -> None:
     db.execute(
         """
         INSERT INTO operational.accounts (

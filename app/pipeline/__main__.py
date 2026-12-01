@@ -18,8 +18,9 @@ def _build_parser() -> argparse.ArgumentParser:
     commands.add_parser("migrate")
     initial = commands.add_parser("initial", help="Ingestion pilot satu repositori")
     incremental = commands.add_parser("incremental", help="Sinkronisasi issue terbaru")
+    issue_events = commands.add_parser("issue-events", help="Ambil riwayat event issue")
     page_sizes = constants.ISSUE_PAGE_SIZES
-    for command in (initial, incremental):
+    for command in (initial, incremental, issue_events):
         command.add_argument("--repo", required=True)
         command.add_argument(
             "--page-size",
@@ -32,12 +33,12 @@ def _build_parser() -> argparse.ArgumentParser:
     status_command = commands.add_parser("status")
     for command in (resume, status_command):
         command.add_argument("--run-id", required=True, type=UUID)
-    for command in (initial, incremental, resume):
+    for command in (initial, incremental, issue_events, resume):
         command.add_argument(
             "--max-pages",
             type=int,
             default=constants.DEFAULT_PILOT_MAX_PAGES,
-            help="Batas halaman issue; 0 berarti tanpa batas",
+            help="Batas halaman resource; 0 berarti tanpa batas",
         )
         command.add_argument(
             "--fail-after-raw", action="store_true", help=argparse.SUPPRESS

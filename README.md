@@ -28,7 +28,8 @@ app/
   ingestion/         # GitHub HTTP, persiapan raw, transaksi integrasi
   code_analysis/     # Git, snapshot, churn, metrik
   database/          # Koneksi, migrasi, dan query per domain
-    operational.py   # Repo GitHub, issue, kontributor
+    operational.py   # Repositori GitHub, akun, issue, label terkini
+    issue_events.py  # Riwayat label, close, reopen
     pipeline.py      # Studi, run, task, checkpoint
     raw.py           # Respons HTTP mentah
   pipeline/          # CLI dan alur worker
@@ -57,7 +58,7 @@ Worker menolak Link yang mengubah filter issue. Respons itu tetap disimpan sebag
 
 Worker memegang satu lock repositori dan satu dari dua slot global. Worker lain untuk repo yang sama atau slot yang penuh ditolak dan dapat di-`resume` dengan run ID yang sama. Cooldown rate limit credential disimpan di `pipeline.github_rate_limit`, ditunggu sebelum request, dan hanya diperpanjang saat GitHub membalas rate limit. Jalankan `migrate` untuk `003_github_rate_limit.sql`.
 
-Worker menyimpan akun pembuka issue dan menormalkan label yang terlihat pada respons issue terbaru. Ini belum mencakup riwayat pemasangan label, close, atau reopen. Jalankan `migrate` agar skema `004_accounts.sql` dan `005_issue_labels.sql` tersedia sebelum menjalankan worker baru.
+Worker menyimpan akun pembuka issue dan menormalkan label dari respons issue terbaru. `issue-events` menyimpan `labeled`, `unlabeled`, `closed`, dan `reopened` secara terpisah, dengan ID event, waktu kejadian, aktor jika tersedia, dan referensi raw. Jalankan `migrate` sebelum memakai worker baru; `006_issue_events.sql` juga menambah kolom yang dibaca `status` dan `resume`.
 
 Cakupan pilot **bukan** data historis lengkap. `initial` dan `resume` lulus smoke test GitHub live dengan Hono. Baseline Elysia selesai, lalu incremental live selesai dengan respons kosong. Dua worker live bersamaan pada repo berbeda sudah terverifikasi lewat `pg_locks`. Upsert incremental live nonkosong terverifikasi pada n8n: 43 entri, 42 PR disaring, 1 issue terhubung ke raw incremental. Rollback dan pemulihan Link yang ditolak diuji dengan respons simulasi. Pagination GitHub bukan snapshot konsisten. Snapshot kode, metrik TypeScript, dataset bulanan, dan API baca hasil belum tersedia.
 
@@ -112,7 +113,17 @@ Setelah `initial` berstatus `completed`, jalankan sinkronisasi baru:
 podman compose run --rm worker incremental --repo honojs/hono --page-size 5 --max-pages 1
 ```
 
-Jika hasilnya `paused` atau `failed`, gunakan `resume` dengan UUID dari run incremental tersebut. Pakai `--max-pages 0` untuk berjalan sampai halaman terakhir.
+Jika hasilnya `paused` atau `failed`, gunakan `resume` dengan UUID run tersebut. Pakai `--max-pages 0` untuk berjalan sampai halaman terakhir.
+
+### Riwayat event issue
+
+Setelah baseline issue selesai untuk repo dan studi yang sama:
+
+```bash
+podman compose run --rm worker issue-events --repo honojs/hono --page-size 10 --max-pages 1
+```
+
+Lanjutkan dengan `resume` dan run ID yang sama. Run baru memindai ulang endpoint event repo dari awal, tanpa filter `since` atau jendela studi. Event dideduplikasi berdasarkan ID; nama label disimpan seperti pada respons pertama yang terintegrasi, bukan klaim bahwa GitHub selalu mengembalikan nama asli. Event PR dan tipe lain hanya tersimpan di raw. `tasks[].unmatched_events` menghitung entri event yang tidak dapat ditautkan ke issue lokal. Sinkronkan issue lalu mulai run event baru untuk mencoba menautkannya; `completed` hanya berarti Link terakhir tercapai, bukan cakupan riwayat lengkap. Run event tidak mengubah label terkini atau cursor incremental issue.
 
 PostgreSQL tidak mengekspos port host. Volume database tetap dipertahankan. Skema atau tabel staging lama, jika ada, tidak dihapus dan tidak dipakai worker baru. Mengganti environment tidak mengganti password role pada volume yang sudah diinisialisasi.
 
@@ -134,4 +145,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. Berikutnya M4: audit empat repositori dan cakupan entitas. Audit pagination tidak membuktikan cakupan lengkap; rekonsiliasi masih diperlukan. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Berikutnya audit cakupan event pada empat repositori, lalu PR, review, dan relasi PR–issue. Audit pagination tidak membuktikan cakupan lengkap; rekonsiliasi masih diperlukan. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

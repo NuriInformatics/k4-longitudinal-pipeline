@@ -8,7 +8,7 @@ from app.database import pipeline as pipeline_repo
 from app.database import raw as raw_repo
 from app.database.connection import connect
 from app.helpers import constants
-from app.ingestion.github import GitHubError, fetch, issue_filters, next_page
+from app.ingestion.github import GitHubError, fetch, next_page, resource_filters
 from app.ingestion.loading import load_and_integrate
 from app.ingestion.rate_limit import GitHubCooldown
 from app.pipeline.runs import status
@@ -57,14 +57,17 @@ def _acquire_locks(lock: Connection[DictRow], repository: str) -> None:
 
 def _run_pending_tasks(current: dict, max_pages: int, fail_after_raw: bool) -> None:
     configuration = current["configuration"]
-    filters = issue_filters(
-        configuration["page_size"], configuration.get("issues_since")
-    )
     for task in sorted(
         current["tasks"], key=lambda item: item["resource"] != "repository"
     ):
-        if task["status"] != "completed":
-            process_task(task, max_pages, fail_after_raw, filters=filters)
+        if task["status"] == "completed":
+            continue
+        filters = resource_filters(
+            task["resource"],
+            configuration["page_size"],
+            configuration.get("issues_since"),
+        )
+        process_task(task, max_pages, fail_after_raw, filters=filters)
 
 
 def process_task(
@@ -92,7 +95,7 @@ def _process_pages(
     resource = task["resource"]
     repository = task["repository"]
     repository_id = None
-    if resource == "issues":
+    if resource != "repository":
         with connect() as db:
             repository_id = operational.require_repository_id(db, repository)
 
@@ -106,7 +109,7 @@ def _process_pages(
             raw = _fetch_page(task, checkpoint, repository_id, fail_after_raw)
 
         following = (
-            _issue_continuation(raw, repository, repository_id, filters)
+            _continuation(raw, task, repository_id, filters)
             if repository_id is not None
             else None
         )
@@ -116,12 +119,16 @@ def _process_pages(
             return "paused"
 
 
-def _issue_continuation(
-    raw: dict, repository: str, repository_id: int, filters: dict[str, str | int]
+def _continuation(
+    raw: dict, task: dict, repository_id: int, filters: dict[str, str | int]
 ) -> str | None:
     try:
         following = next_page(
-            raw["response_headers"].get("link", ""), repository, repository_id, filters
+            raw["response_headers"].get("link", ""),
+            task["repository"],
+            repository_id,
+            filters,
+            resource=task["resource"],
         )
         if following == raw["endpoint"]:
             raise GitHubError("GitHub returned a repeated pagination URL")
@@ -147,6 +154,7 @@ def _fetch_page(
         task["repository"],
         checkpoint["next_url"],
         checkpoint["next_params"],
+        resource=task["resource"],
         repository_id=repository_id,
         cooldown=GitHubCooldown(),
     )

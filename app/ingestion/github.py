@@ -11,6 +11,16 @@ from app.helpers import constants, env
 from app.ingestion.raw import save_response
 
 _PAGINATION_PARAMS = {"page", "after", "before"}
+_RESOURCE_PATHS = {
+    "repository": "",
+    "issues": "/issues",
+    "issue_events": "/issues/events",
+}
+_RESOURCE_QUERY_KEYS = {
+    "repository": set(),
+    "issues": {"per_page", "state", "sort", "direction", "since"},
+    "issue_events": {"per_page"},
+}
 
 
 # The CLI displays this error text directly; keep credentials out of it.
@@ -18,32 +28,44 @@ class GitHubError(RuntimeError):
     pass
 
 
-def validate_url(url: str, repository: str, repository_id: int | None) -> None:
+def resource_url(repository: str, resource: str) -> str:
+    return f"{constants.GITHUB_API_URL}/repos/{repository}{_RESOURCE_PATHS[resource]}"
+
+
+def _validated_query(
+    url: str, repository: str, repository_id: int | None, resource: str
+) -> dict[str, list[str]]:
     try:
         parsed = urlsplit(url)
     except ValueError:
         raise GitHubError("Malformed GitHub URL") from None
-    allowed_paths = {f"/repos/{repository}", f"/repos/{repository}/issues"}
-    if repository_id is not None:
-        allowed_paths.add(f"/repositories/{repository_id}/issues")
-    allowed_params = _PAGINATION_PARAMS | {
-        "per_page",
-        "state",
-        "sort",
-        "direction",
-        "since",
-    }
+    suffix = _RESOURCE_PATHS[resource]
+    allowed_paths = {f"/repos/{repository}{suffix}"}
+    if repository_id is not None and suffix:
+        allowed_paths.add(f"/repositories/{repository_id}{suffix}")
+    allowed_params = _RESOURCE_QUERY_KEYS[resource]
+    if suffix:
+        allowed_params = allowed_params | _PAGINATION_PARAMS
+    params = parse_qs(parsed.query, keep_blank_values=True)
     if (
         parsed.scheme != "https"
         or parsed.netloc != constants.GITHUB_API_HOST
         or parsed.path not in allowed_paths
         or parsed.fragment
-        or not parse_qs(parsed.query, keep_blank_values=True).keys() <= allowed_params
+        or not params.keys() <= allowed_params
     ):
         raise GitHubError("Unexpected GitHub URL; refusing to forward credentials")
+    return params
 
 
-def issue_filters(page_size: int, since: str | None) -> dict[str, str | int]:
+def resource_filters(
+    resource: str, page_size: int, since: str | None
+) -> dict[str, str | int]:
+    if resource == "repository":
+        return {}
+    if resource == "issue_events":
+        return {"per_page": page_size}
+
     filters: dict[str, str | int] = {
         "state": "all",
         "sort": "created",
@@ -60,6 +82,8 @@ def next_page(
     repository: str,
     repository_id: int,
     filters: dict[str, str | int],
+    *,
+    resource: str = "issues",
 ) -> str | None:
     links = [
         link["url"]
@@ -69,21 +93,16 @@ def next_page(
     if not links:
         return None
     if len(links) != 1:
-        raise GitHubError("GitHub returned multiple issue continuation links")
+        raise GitHubError("GitHub returned multiple continuation links")
 
     url = links[0]
-    validate_url(url, repository, repository_id)
-    parsed = urlsplit(url)
-    if not parsed.path.endswith("/issues"):
-        raise GitHubError("Unexpected GitHub issue continuation")
-
-    params = parse_qs(parsed.query, keep_blank_values=True)
+    params = _validated_query(url, repository, repository_id, resource)
     actual = {
         key: value for key, value in params.items() if key not in _PAGINATION_PARAMS
     }
     expected = {key: [str(value)] for key, value in filters.items()}
     if actual != expected:
-        raise GitHubError("GitHub issue continuation changed the request filters")
+        raise GitHubError("GitHub continuation changed the request filters")
     return url
 
 
@@ -93,6 +112,7 @@ def fetch(
     endpoint: str,
     params: dict,
     *,
+    resource: str = "issues",
     repository_id: int | None = None,
     max_attempts: int = 4,
     max_wait: int = 3700,
@@ -101,7 +121,7 @@ def fetch(
     token = os.environ.get(env.GITHUB_TOKEN)
     if not token:
         raise GitHubError(f"{env.GITHUB_TOKEN} is not configured")
-    validate_url(endpoint, repository, repository_id)
+    _validated_query(endpoint, repository, repository_id, resource)
     if cooldown is not None and not cooldown.wait(max_wait):
         raise GitHubError("Shared rate-limit cooldown exceeds the safety bound")
 

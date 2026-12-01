@@ -1,9 +1,11 @@
 import json
 
+from app.database import issue_events as event_repo
 from app.database import operational
 from app.database import pipeline as pipeline_repo
 from app.database import raw as raw_repo
 from app.database.connection import connect
+from app.ingestion.issue_events import parse_issue_events
 
 
 def load_and_integrate(raw: dict, resource: str, following: str | None) -> None:
@@ -16,12 +18,20 @@ def load_and_integrate(raw: dict, resource: str, following: str | None) -> None:
     if resource == "issues":
         records = [item for item in records if "pull_request" not in item]
         _validate_issue_labels(records)
+    elif resource == "issue_events":
+        records = parse_issue_events(records)
 
     with connect() as db:
         if resource == "repository":
             operational.upsert_repository(db, records[0], raw)
-        else:
+        elif resource == "issues":
             operational.upsert_issues(db, records, raw)
+        elif resource == "issue_events":
+            unmatched = event_repo.insert_issue_events(db, records, raw)
+            if unmatched:
+                pipeline_repo.add_unmatched_events(db, raw["task_id"], unmatched)
+        else:
+            raise ValueError("Unexpected GitHub resource")
         raw_repo.set_processing_status(db, raw["id"], "processed")
         pipeline_repo.advance_checkpoint(db, raw["task_id"], raw["id"], following)
 

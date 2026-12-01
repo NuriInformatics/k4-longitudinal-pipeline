@@ -72,6 +72,33 @@ class GitHubTests(unittest.TestCase):
                     f'<{invalid}>; rel="next"', REPOSITORY, REPOSITORY_ID, filters
                 )
 
+    def test_event_links_keep_resource_and_page_size(self):
+        url = f"https://api.github.com/repositories/{REPOSITORY_ID}/issues/events?per_page=10&page=2"
+        filters = {"per_page": 10}
+        self.assertEqual(
+            next_page(
+                f'<{url}>; rel="next"',
+                REPOSITORY,
+                REPOSITORY_ID,
+                filters,
+                resource="issue_events",
+            ),
+            url,
+        )
+        for invalid in (
+            url.replace("/issues/events", "/issues"),
+            url.replace("per_page=10", "per_page=20"),
+            url + "&since=2023-01-01",
+        ):
+            with self.subTest(url=invalid), self.assertRaises(GitHubError):
+                next_page(
+                    f'<{invalid}>; rel="next"',
+                    REPOSITORY,
+                    REPOSITORY_ID,
+                    filters,
+                    resource="issue_events",
+                )
+
     def test_fetch_sends_token_only_to_validated_endpoint_without_redirects(self):
         with (
             patch.dict("os.environ", {env.GITHUB_TOKEN: DUMMY_TOKEN}),

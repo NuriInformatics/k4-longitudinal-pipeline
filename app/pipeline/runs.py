@@ -1,6 +1,6 @@
 import hashlib
 import json
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from psycopg import Connection
@@ -10,7 +10,7 @@ from app.config import load_study
 from app.database import pipeline as pipeline_repo
 from app.database.connection import connect
 from app.helpers import constants
-from app.ingestion.github import issue_filters
+from app.ingestion.github import resource_filters, resource_url
 
 
 class MissingIssueBaseline(ValueError):
@@ -19,16 +19,22 @@ class MissingIssueBaseline(ValueError):
 
 # Overlap the last completed run's start to tolerate small clock and visibility delays.
 def issue_since(db: Connection[DictRow], study_id: UUID, repository: str) -> str:
+    started_at = _require_issue_baseline(db, study_id, repository)
+    since = started_at.astimezone(UTC) - timedelta(minutes=5)
+    return since.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _require_issue_baseline(
+    db: Connection[DictRow], study_id: UUID, repository: str
+) -> datetime:
     started_at = pipeline_repo.latest_completed_issue_run_start(
         db, study_id, repository
     )
     if started_at is None:
         raise MissingIssueBaseline(
-            "Selesaikan initial untuk repositori ini sebelum menjalankan incremental."
+            "Selesaikan initial untuk repositori ini sebelum menjalankan sinkronisasi."
         )
-
-    since = started_at.astimezone(UTC) - timedelta(minutes=5)
-    return since.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return started_at
 
 
 def create_run(
@@ -58,11 +64,15 @@ def create_run(
 
     with connect() as db:
         study_id = pipeline_repo.store_study(db, fingerprint, definition)
+        resources = ("repository", "issues")
         if mode == "incremental":
             configuration["issues_since"] = issue_since(db, study_id, repository)
+        elif mode == "issue-events":
+            _require_issue_baseline(db, study_id, repository)
+            resources = ("issue_events",)
 
         pipeline_repo.insert_run(db, run_id, study_id, mode, configuration)
-        for resource in constants.GITHUB_RESOURCES:
+        for resource in resources:
             _create_task(db, run_id, resource, configuration)
     return run_id
 
@@ -74,14 +84,10 @@ def _create_task(
     repository = configuration["repository"]
     pipeline_repo.insert_task(db, task_id, run_id, repository, resource)
 
-    url = f"{constants.GITHUB_API_URL}/repos/{repository}"
-    params = {}
-    if resource == "issues":
-        url += "/issues"
-        params = issue_filters(
-            configuration["page_size"], configuration.get("issues_since")
-        )
-
+    url = resource_url(repository, resource)
+    params = resource_filters(
+        resource, configuration["page_size"], configuration.get("issues_since")
+    )
     pipeline_repo.insert_checkpoint(db, task_id, url, params)
 
 

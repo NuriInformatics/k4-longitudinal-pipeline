@@ -136,7 +136,7 @@ def get_run(db: Connection[DictRow], run_id: str | UUID) -> dict | None:
 def list_tasks(db: Connection[DictRow], run_id: str | UUID) -> list[dict]:
     return db.execute(
         """
-        SELECT id, repository, resource, status, attempts, error
+        SELECT id, repository, resource, status, attempts, error, unmatched_events
         FROM pipeline.tasks
         WHERE run_id = %s
         ORDER BY resource
@@ -199,6 +199,17 @@ def get_checkpoint(db: Connection[DictRow], task_id: UUID) -> dict:
         "SELECT * FROM pipeline.checkpoints WHERE task_id = %s",
         (task_id,),
     ).fetchone()
+
+
+def add_unmatched_events(db: Connection[DictRow], task_id: UUID, count: int) -> None:
+    db.execute(
+        """
+        UPDATE pipeline.tasks
+        SET unmatched_events = unmatched_events + %s
+        WHERE id = %s
+        """,
+        (count, task_id),
+    )
 
 
 def advance_checkpoint(

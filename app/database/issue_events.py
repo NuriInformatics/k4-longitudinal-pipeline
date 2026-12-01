@@ -1,0 +1,57 @@
+from psycopg import Connection
+from psycopg.rows import DictRow
+
+from app.database import operational
+
+
+def insert_issue_events(db: Connection[DictRow], events: list[dict], raw: dict) -> int:
+    if not events:
+        return 0
+
+    issue_ids = {event["issue_id"] for event in events} - {None}
+    rows = db.execute(
+        """
+        SELECT issue.id
+        FROM operational.issues AS issue
+        JOIN operational.repositories AS repo ON repo.id = issue.repository_id
+        WHERE lower(repo.full_name) = lower(%s) AND issue.id = ANY(%s)
+        """,
+        (raw["repository"], list(issue_ids)),
+    ).fetchall()
+    known = {row["id"] for row in rows}
+
+    unmatched = 0
+    for event in events:
+        if event["issue_id"] not in known:
+            unmatched += 1
+            continue
+        actor = event["actor"]
+        if actor is not None:
+            operational.upsert_account(db, actor, raw)
+        _insert_event(db, event, actor["id"] if actor is not None else None, raw)
+    return unmatched
+
+
+def _insert_event(
+    db: Connection[DictRow], event: dict, actor_id: int | None, raw: dict
+) -> None:
+    db.execute(
+        """
+        INSERT INTO operational.issue_events (
+            id, issue_id, actor_account_id, event_type, label_name_at_event,
+            occurred_at, observed_at, source_response_id
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (id) DO NOTHING
+        """,
+        (
+            event["id"],
+            event["issue_id"],
+            actor_id,
+            event["event_type"],
+            event["label_name_at_event"],
+            event["occurred_at"],
+            raw["fetched_at"],
+            raw["id"],
+        ),
+    )
