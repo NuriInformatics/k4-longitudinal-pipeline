@@ -15,11 +15,13 @@ _RESOURCE_PATHS = {
     "repository": "",
     "issues": "/issues",
     "issue_events": "/issues/events",
+    "pull_requests": "/pulls",
 }
 _RESOURCE_QUERY_KEYS = {
     "repository": set(),
     "issues": {"per_page", "state", "sort", "direction", "since"},
     "issue_events": {"per_page"},
+    "pull_requests": {"per_page", "state", "sort", "direction"},
 }
 
 
@@ -84,7 +86,7 @@ def resource_filters(
         "direction": "asc",
         "per_page": page_size,
     }
-    if since is not None:
+    if resource == "issues" and since is not None:
         filters["since"] = since
     return filters
 

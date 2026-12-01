@@ -3,9 +3,11 @@ import json
 from app.database import issue_events as event_repo
 from app.database import operational
 from app.database import pipeline as pipeline_repo
+from app.database import pull_requests as pull_repo
 from app.database import raw as raw_repo
 from app.database.connection import connect
 from app.ingestion.issue_events import parse_issue_events
+from app.ingestion.pull_requests import parse_pull_requests
 
 
 def load_and_integrate(
@@ -22,12 +24,16 @@ def load_and_integrate(
         _validate_issue_labels(records)
     elif resource == "issue_events":
         records = parse_issue_events(records, issue_id=issue_id)
+    elif resource == "pull_requests":
+        records = parse_pull_requests(records)
 
     with connect() as db:
         if resource == "repository":
             operational.upsert_repository(db, records[0], raw)
         elif resource == "issues":
             operational.upsert_issues(db, records, raw)
+        elif resource == "pull_requests":
+            pull_repo.upsert_pull_requests(db, records, raw)
         elif resource == "issue_events":
             unmatched = event_repo.insert_issue_events(db, records, raw)
             if issue_id is not None:

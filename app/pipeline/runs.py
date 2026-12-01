@@ -74,6 +74,8 @@ def create_run(
         resources = ("repository", "issues")
         if mode == "incremental":
             configuration["issues_since"] = issue_since(db, study_id, repository)
+        elif mode == "pull-requests":
+            resources = ("repository", "pull_requests")
         elif mode == "issue-events":
             _require_issue_baseline(db, study_id, repository)
             resources = ("issue_events",)

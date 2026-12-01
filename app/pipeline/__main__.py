@@ -28,8 +28,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "reconcile-issue-events", help="Ambil riwayat untuk issue yang dipilih"
     )
     reconcile.add_argument("--issue", type=int, action="append", required=True)
+    pulls = commands.add_parser("pull-requests", help="Ambil pull request repositori")
+    scans = (initial, incremental, issue_events, reconcile, pulls)
     page_sizes = constants.ISSUE_PAGE_SIZES
-    for command in (initial, incremental, issue_events, reconcile):
+    for command in scans:
         command.add_argument("--repo", required=True)
         command.add_argument(
             "--page-size",
@@ -42,7 +44,7 @@ def _build_parser() -> argparse.ArgumentParser:
     status_command = commands.add_parser("status")
     for command in (resume, status_command):
         command.add_argument("--run-id", required=True, type=UUID)
-    for command in (initial, incremental, issue_events, reconcile, resume):
+    for command in (*scans, resume):
         command.add_argument(
             "--max-pages",
             type=int,

@@ -30,6 +30,7 @@ app/
   database/          # Koneksi, migrasi, dan query per domain
     operational.py   # Repositori GitHub, akun, issue, label terkini
     issue_events.py  # Riwayat label, close, reopen
+    pull_requests.py # PR, status merge, SHA dari API
     pipeline.py      # Studi, run, task, checkpoint
     raw.py           # Respons HTTP mentah
   pipeline/          # CLI dan alur worker
@@ -137,6 +138,16 @@ podman compose run --rm worker reconcile-issue-events --repo elysiajs/elysia --i
 
 `--max-pages` membatasi halaman yang diproses per pemanggilan, bukan per issue. Retry HTTP tidak termasuk dalam batas ini. Lanjutkan dengan `resume --run-id RUN_ID`. Tiap issue punya checkpoint dan status sendiri. `completed` dengan `observed_events=0` berarti tidak ada entri dari empat tipe target pada halaman yang diproses; `unavailable` berarti HTTP 404/410, bukan nol. Gangguan lain menghentikan run agar bisa di-`resume`. Run `completed` berarti seluruh issue terpilih mencapai status akhir, termasuk `unavailable`. Counter menghitung entri mentah tipe target; tabel riwayat tetap deduplikasi berdasarkan ID. Rekonsiliasi seluruh repo belum dijalankan.
 
+### Pull request
+
+Terapkan migrasi `008_pull_requests.sql` sebelum mengambil PR. Tidak perlu baseline issue. Worker mengambil metadata repo terlebih dahulu, lalu halaman `/pulls`:
+
+```bash
+podman compose run --rm worker pull-requests --repo elysiajs/elysia --page-size 100 --max-pages 1
+```
+
+Gunakan `resume --run-id RUN_ID` untuk melanjutkan. PR tertutup hanya dihitung merged jika `merged_at` terisi. `merge_sha` menyimpan SHA yang dilaporkan GitHub setelah merge, bukan SHA merge percobaan pada PR terbuka. Run baru memindai ulang dari awal tanpa `since` atau filter periode. Uji terbatas tidak membuktikan cakupan historis; review dan relasi PR–issue belum diambil.
+
 PostgreSQL tidak mengekspos port host. Volume database tetap dipertahankan. Skema atau tabel staging lama, jika ada, tidak dihapus dan tidak dipakai worker baru. Mengganti environment tidak mengganti password role pada volume yang sudah diinisialisasi.
 
 Untuk berhenti tanpa menghapus volume:
@@ -157,4 +168,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Berikutnya: ingestion PR, review, dan relasi PR–issue. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR sudah lulus uji live terbatas. Berikutnya: review dan relasi PR–issue. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
