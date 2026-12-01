@@ -8,7 +8,12 @@ from app.helpers import constants
 from app.helpers.output import print_error, print_json
 from app.ingestion.github import GitHubError
 from app.pipeline.runner import InjectedFailure, WorkerBusy, execute
-from app.pipeline.runs import MissingIssueBaseline, create_run, status
+from app.pipeline.runs import (
+    InvalidIssueSelection,
+    MissingIssueBaseline,
+    create_run,
+    status,
+)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -19,8 +24,12 @@ def _build_parser() -> argparse.ArgumentParser:
     initial = commands.add_parser("initial", help="Ingestion pilot satu repositori")
     incremental = commands.add_parser("incremental", help="Sinkronisasi issue terbaru")
     issue_events = commands.add_parser("issue-events", help="Ambil riwayat event issue")
+    reconcile = commands.add_parser(
+        "reconcile-issue-events", help="Ambil riwayat untuk issue yang dipilih"
+    )
+    reconcile.add_argument("--issue", type=int, action="append", required=True)
     page_sizes = constants.ISSUE_PAGE_SIZES
-    for command in (initial, incremental, issue_events):
+    for command in (initial, incremental, issue_events, reconcile):
         command.add_argument("--repo", required=True)
         command.add_argument(
             "--page-size",
@@ -33,7 +42,7 @@ def _build_parser() -> argparse.ArgumentParser:
     status_command = commands.add_parser("status")
     for command in (resume, status_command):
         command.add_argument("--run-id", required=True, type=UUID)
-    for command in (initial, incremental, issue_events, resume):
+    for command in (initial, incremental, issue_events, reconcile, resume):
         command.add_argument(
             "--max-pages",
             type=int,
@@ -63,14 +72,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "status":
             result = status(args.run_id)
         else:
-            run_id = (
-                args.run_id
-                if args.command == "resume"
-                else create_run(args.repo, args.page_size, mode=args.command)
-            )
+            run_id = _run_id(args)
             print(f"Run ID: {run_id}", file=sys.stderr, flush=True)
             result = execute(run_id, args.max_pages, args.fail_after_raw)
-    except (GitHubError, InjectedFailure, MissingIssueBaseline, WorkerBusy) as error:
+    except (
+        GitHubError,
+        InjectedFailure,
+        InvalidIssueSelection,
+        MissingIssueBaseline,
+        WorkerBusy,
+    ) as error:
         print_error(str(error))
         return 1
     except Exception as error:  # noqa: BLE001
@@ -78,6 +89,16 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print_json(result)
     return 0
+
+
+def _run_id(args: argparse.Namespace) -> str | UUID:
+    if args.command == "resume":
+        return args.run_id
+    if args.command == "reconcile-issue-events":
+        return create_run(
+            args.repo, args.page_size, mode=args.command, issue_numbers=args.issue
+        )
+    return create_run(args.repo, args.page_size, mode=args.command)
 
 
 if __name__ == "__main__":

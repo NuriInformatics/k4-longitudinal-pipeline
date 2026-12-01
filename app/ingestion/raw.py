@@ -17,11 +17,19 @@ SAFE_HEADERS = {
 
 
 def save_response(
-    task_id, repository: str, endpoint: str, params: dict, response
+    task_id,
+    repository: str,
+    endpoint: str,
+    params: dict,
+    response,
+    *,
+    pending: bool = False,
 ) -> str:
     response_id = str(uuid4())
     status_code = response.status_code
-    processing_status = "pending" if status_code == HTTPStatus.OK else "http_error"
+    processing_status = (
+        "pending" if pending or status_code == HTTPStatus.OK else "http_error"
+    )
     headers = {
         key.lower(): value
         for key, value in response.headers.items()

@@ -26,6 +26,16 @@ class IssueEventParsingTests(unittest.TestCase):
             ],
         )
 
+    def test_issue_scope_rejects_a_different_issue_or_pull_request(self):
+        record = {"id": 1, "event": "closed", "created_at": "2023-01-01T00:00:00Z"}
+        for issue, message in (
+            ({"id": 3}, "different issue"),
+            ({"id": 2, "pull_request": {}}, "pull request"),
+        ):
+            with self.subTest(issue=issue), self.assertRaisesRegex(ValueError, message):
+                parse_issue_events([record | {"issue": issue}], issue_id=2)
+        self.assertEqual(parse_issue_events([record], issue_id=2)[0]["issue_id"], 2)
+
     def test_malformed_events_are_not_silently_skipped(self):
         event = {"id": 1, "event": "labeled", "created_at": "2023-01-01T00:00:00Z"}
         for fields, error in (

@@ -28,18 +28,30 @@ class GitHubError(RuntimeError):
     pass
 
 
-def resource_url(repository: str, resource: str) -> str:
-    return f"{constants.GITHUB_API_URL}/repos/{repository}{_RESOURCE_PATHS[resource]}"
+def _resource_path(resource: str, issue_number: int | None) -> str:
+    if resource == "issue_events" and issue_number is not None:
+        return f"/issues/{issue_number}/events"
+    return _RESOURCE_PATHS[resource]
+
+
+def resource_url(
+    repository: str, resource: str, *, issue_number: int | None = None
+) -> str:
+    return f"{constants.GITHUB_API_URL}/repos/{repository}{_resource_path(resource, issue_number)}"
 
 
 def _validated_query(
-    url: str, repository: str, repository_id: int | None, resource: str
+    url: str,
+    repository: str,
+    repository_id: int | None,
+    resource: str,
+    issue_number: int | None,
 ) -> dict[str, list[str]]:
     try:
         parsed = urlsplit(url)
     except ValueError:
         raise GitHubError("Malformed GitHub URL") from None
-    suffix = _RESOURCE_PATHS[resource]
+    suffix = _resource_path(resource, issue_number)
     allowed_paths = {f"/repos/{repository}{suffix}"}
     if repository_id is not None and suffix:
         allowed_paths.add(f"/repositories/{repository_id}{suffix}")
@@ -84,6 +96,7 @@ def next_page(
     filters: dict[str, str | int],
     *,
     resource: str = "issues",
+    issue_number: int | None = None,
 ) -> str | None:
     links = [
         link["url"]
@@ -96,7 +109,7 @@ def next_page(
         raise GitHubError("GitHub returned multiple continuation links")
 
     url = links[0]
-    params = _validated_query(url, repository, repository_id, resource)
+    params = _validated_query(url, repository, repository_id, resource, issue_number)
     actual = {
         key: value for key, value in params.items() if key not in _PAGINATION_PARAMS
     }
@@ -114,6 +127,7 @@ def fetch(
     *,
     resource: str = "issues",
     repository_id: int | None = None,
+    issue_number: int | None = None,
     max_attempts: int = 4,
     max_wait: int = 3700,
     cooldown=None,
@@ -121,7 +135,7 @@ def fetch(
     token = os.environ.get(env.GITHUB_TOKEN)
     if not token:
         raise GitHubError(f"{env.GITHUB_TOKEN} is not configured")
-    _validated_query(endpoint, repository, repository_id, resource)
+    _validated_query(endpoint, repository, repository_id, resource, issue_number)
     if cooldown is not None and not cooldown.wait(max_wait):
         raise GitHubError("Shared rate-limit cooldown exceeds the safety bound")
 
@@ -140,8 +154,15 @@ def fetch(
                 time.sleep(_backoff(attempt))
                 continue
 
-            response_id = save_response(task_id, repository, endpoint, params, response)
-            if response.status_code == HTTPStatus.OK:
+            unavailable = (
+                resource == "issue_events"
+                and issue_number is not None
+                and response.status_code in {HTTPStatus.NOT_FOUND, HTTPStatus.GONE}
+            )
+            response_id = save_response(
+                task_id, repository, endpoint, params, response, pending=unavailable
+            )
+            if response.status_code == HTTPStatus.OK or unavailable:
                 return response_id, response
 
             delay = _response_retry_delay(

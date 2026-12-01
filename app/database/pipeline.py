@@ -103,14 +103,19 @@ def insert_run(
 
 
 def insert_task(
-    db: Connection[DictRow], task_id: str, run_id: str, repository: str, resource: str
+    db: Connection[DictRow],
+    task_id: str,
+    run_id: str,
+    repository: str,
+    resource: str,
+    issue_id: int | None = None,
 ) -> None:
     db.execute(
         """
-        INSERT INTO pipeline.tasks (id, run_id, repository, resource)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO pipeline.tasks (id, run_id, repository, resource, issue_id)
+        VALUES (%s, %s, %s, %s, %s)
         """,
-        (task_id, run_id, repository, resource),
+        (task_id, run_id, repository, resource, issue_id),
     )
 
 
@@ -136,10 +141,13 @@ def get_run(db: Connection[DictRow], run_id: str | UUID) -> dict | None:
 def list_tasks(db: Connection[DictRow], run_id: str | UUID) -> list[dict]:
     return db.execute(
         """
-        SELECT id, repository, resource, status, attempts, error, unmatched_events
-        FROM pipeline.tasks
-        WHERE run_id = %s
-        ORDER BY resource
+        SELECT task.id, task.repository, task.resource, task.status, task.attempts,
+               task.error, task.unmatched_events, task.issue_id, task.observed_events,
+               issue.number AS issue_number
+        FROM pipeline.tasks AS task
+        LEFT JOIN operational.issues AS issue ON issue.id = task.issue_id
+        WHERE task.run_id = %s
+        ORDER BY task.resource, issue.number
         """,
         (run_id,),
     ).fetchall()
@@ -151,7 +159,7 @@ def has_unfinished_tasks(db: Connection[DictRow], run_id: str | UUID) -> bool:
         SELECT EXISTS (
             SELECT 1
             FROM pipeline.tasks
-            WHERE run_id = %s AND status != 'completed'
+            WHERE run_id = %s AND status NOT IN ('completed', 'unavailable')
         ) AS unfinished
         """,
         (run_id,),
@@ -206,6 +214,17 @@ def add_unmatched_events(db: Connection[DictRow], task_id: UUID, count: int) -> 
         """
         UPDATE pipeline.tasks
         SET unmatched_events = unmatched_events + %s
+        WHERE id = %s
+        """,
+        (count, task_id),
+    )
+
+
+def add_observed_events(db: Connection[DictRow], task_id: UUID, count: int) -> None:
+    db.execute(
+        """
+        UPDATE pipeline.tasks
+        SET observed_events = observed_events + %s
         WHERE id = %s
         """,
         (count, task_id),

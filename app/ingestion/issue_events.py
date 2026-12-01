@@ -3,7 +3,9 @@ from datetime import datetime
 _EVENT_TYPES = {"labeled", "unlabeled", "closed", "reopened"}
 
 
-def parse_issue_events(records: list[dict]) -> list[dict]:
+def parse_issue_events(
+    records: list[dict], *, issue_id: int | None = None
+) -> list[dict]:
     events = []
     for item in records:
         kind = item.get("event")
@@ -14,8 +16,15 @@ def parse_issue_events(records: list[dict]) -> list[dict]:
 
         issue = item.get("issue")
         if isinstance(issue, dict) and issue.get("pull_request") is not None:
+            if issue_id is not None:
+                raise ValueError("Unexpected pull request in issue event response")
             continue
-        events.append(_parse_event(item, issue))
+        event = _parse_event(item, issue)
+        if issue_id is not None:
+            if event["issue_id"] not in (None, issue_id):
+                raise ValueError("GitHub event belongs to a different issue")
+            event["issue_id"] = issue_id
+        events.append(event)
     return events
 
 

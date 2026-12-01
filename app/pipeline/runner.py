@@ -1,3 +1,4 @@
+from http import HTTPStatus
 from uuid import UUID
 
 from psycopg import Connection
@@ -35,6 +36,9 @@ def execute(
             return current
 
         _acquire_locks(lock, current["configuration"]["repository"])
+        current = status(run_id)
+        if current["status"] == "completed":
+            return current
         with connect() as db:
             pipeline_repo.set_run_status(db, run_id, "running")
         try:
@@ -57,30 +61,40 @@ def _acquire_locks(lock: Connection[DictRow], repository: str) -> None:
 
 def _run_pending_tasks(current: dict, max_pages: int, fail_after_raw: bool) -> None:
     configuration = current["configuration"]
+    remaining = max_pages
     for task in sorted(
         current["tasks"], key=lambda item: item["resource"] != "repository"
     ):
-        if task["status"] == "completed":
+        if task["status"] in {"completed", "unavailable"}:
             continue
+        is_paged = task["resource"] != "repository"
+        if is_paged and max_pages and remaining == 0:
+            break
         filters = resource_filters(
             task["resource"],
             configuration["page_size"],
             configuration.get("issues_since"),
         )
-        process_task(task, max_pages, fail_after_raw, filters=filters)
+        used = process_task(task, remaining, fail_after_raw, filters=filters)
+        if is_paged and max_pages:
+            remaining -= used
 
 
 def process_task(
     task: dict, max_pages: int, fail_after_raw: bool, *, filters: dict[str, str | int]
-) -> None:
+) -> int:
     task_id = task["id"]
     with connect() as db:
         pipeline_repo.start_task_attempt(db, task_id)
 
     try:
-        task_status = _process_pages(task, max_pages, fail_after_raw, filters=filters)
-        with connect() as db:
-            pipeline_repo.set_task_status(db, task_id, task_status)
+        task_status, used = _process_pages(
+            task, max_pages, fail_after_raw, filters=filters
+        )
+        if task_status != "unavailable":
+            with connect() as db:
+                pipeline_repo.set_task_status(db, task_id, task_status)
+        return used
     except Exception as error:
         with connect() as db:
             pipeline_repo.set_task_status(
@@ -91,7 +105,7 @@ def process_task(
 
 def _process_pages(
     task: dict, max_pages: int, fail_after_raw: bool, *, filters: dict[str, str | int]
-) -> str:
+) -> tuple[str, int]:
     resource = task["resource"]
     repository = task["repository"]
     repository_id = None
@@ -103,20 +117,43 @@ def _process_pages(
     while True:
         checkpoint, raw = _read_page_state(task["id"])
         if checkpoint["status"] == "completed":
-            return "completed"
+            return "completed", count
 
         if not raw:
             raw = _fetch_page(task, checkpoint, repository_id, fail_after_raw)
+
+        if task["issue_id"] is not None and raw["http_status"] in {
+            HTTPStatus.NOT_FOUND,
+            HTTPStatus.GONE,
+        }:
+            _mark_issue_unavailable(raw)
+            return "unavailable", count + 1
 
         following = (
             _continuation(raw, task, repository_id, filters)
             if repository_id is not None
             else None
         )
-        load_and_integrate(raw, resource, following)
+        _integrate_page(task, raw, following)
         count += 1
         if following and max_pages and count >= max_pages:
-            return "paused"
+            return "paused", count
+
+
+def _integrate_page(task: dict, raw: dict, following: str | None) -> None:
+    if task["issue_id"] is None:
+        load_and_integrate(raw, task["resource"], following)
+    else:
+        load_and_integrate(raw, task["resource"], following, issue_id=task["issue_id"])
+
+
+def _mark_issue_unavailable(raw: dict) -> None:
+    with connect() as db:
+        raw_repo.set_processing_status(db, raw["id"], "http_error")
+        pipeline_repo.advance_checkpoint(db, raw["task_id"], raw["id"], None)
+        pipeline_repo.set_task_status(
+            db, raw["task_id"], "unavailable", error=f"HTTP {raw['http_status']}"
+        )
 
 
 def _continuation(
@@ -129,6 +166,7 @@ def _continuation(
             repository_id,
             filters,
             resource=task["resource"],
+            issue_number=task["issue_number"],
         )
         if following == raw["endpoint"]:
             raise GitHubError("GitHub returned a repeated pagination URL")
@@ -156,6 +194,7 @@ def _fetch_page(
         checkpoint["next_params"],
         resource=task["resource"],
         repository_id=repository_id,
+        issue_number=task["issue_number"],
         cooldown=GitHubCooldown(),
     )
     if fail_after_raw:

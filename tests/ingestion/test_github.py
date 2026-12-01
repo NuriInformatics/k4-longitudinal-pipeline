@@ -99,6 +99,18 @@ class GitHubTests(unittest.TestCase):
                     resource="issue_events",
                 )
 
+    def test_per_issue_continuation_cannot_switch_issue(self):
+        url = f"https://api.github.com/repositories/{REPOSITORY_ID}/issues/2/events?per_page=10&page=2"
+        with self.assertRaises(GitHubError):
+            next_page(
+                f'<{url}>; rel="next"',
+                REPOSITORY,
+                REPOSITORY_ID,
+                {"per_page": 10},
+                resource="issue_events",
+                issue_number=1,
+            )
+
     def test_fetch_sends_token_only_to_validated_endpoint_without_redirects(self):
         with (
             patch.dict("os.environ", {env.GITHUB_TOKEN: DUMMY_TOKEN}),

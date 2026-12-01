@@ -125,7 +125,17 @@ podman compose run --rm worker issue-events --repo honojs/hono --page-size 10 --
 
 Lanjutkan dengan `resume` dan run ID yang sama. Run baru memindai ulang endpoint event repo dari awal, tanpa filter `since` atau jendela studi. Event dideduplikasi berdasarkan ID; nama label disimpan seperti pada respons pertama yang terintegrasi. Event PR dan tipe lain hanya tersimpan di raw. `tasks[].unmatched_events` menghitung entri event yang tidak dapat ditautkan ke issue lokal. Sinkronkan issue lalu mulai run event baru untuk mencoba menautkannya. Run event tidak mengubah label terkini atau cursor incremental issue.
 
-**Jangan pakai `completed` sebagai bukti riwayat lengkap.** Probe dengan `per_page=100` pada 1 Desember 2026 menemukan halaman 300 sebagai batas pada Hono, n8n, dan Prisma; halaman 301 ditolak HTTP 422. Sampel endpoint per issue mengembalikan event lebih lama. Rekonsiliasi per issue belum tersedia. Uji live Elysia memverifikasi dua halaman via `issue-events` dan `resume`, bukan cakupan studi.
+**Jangan pakai `completed` sebagai bukti riwayat lengkap.** Probe dengan `per_page=100` pada 1 Desember 2026 menemukan halaman 300 sebagai batas pada Hono, n8n, dan Prisma; halaman 301 ditolak HTTP 422. Sampel endpoint per issue mengembalikan event lebih lama. Uji live Elysia memverifikasi dua halaman via `issue-events` dan `resume`, bukan cakupan studi.
+
+### Rekonsiliasi issue terpilih
+
+Terapkan migrasi `007_issue_event_reconciliation.sql` sebelum menjalankan worker baru, termasuk `status` dan `resume`. Setelah baseline issue selesai, pilih nomor issue yang sudah terintegrasi. Ulangi `--issue` untuk memilih lebih dari satu:
+
+```bash
+podman compose run --rm worker reconcile-issue-events --repo elysiajs/elysia --issue 6 --page-size 100 --max-pages 1
+```
+
+`--max-pages` membatasi halaman yang diproses per pemanggilan, bukan per issue. Retry HTTP tidak termasuk dalam batas ini. Lanjutkan dengan `resume --run-id RUN_ID`. Tiap issue punya checkpoint dan status sendiri. `completed` dengan `observed_events=0` berarti tidak ada entri dari empat tipe target pada halaman yang diproses; `unavailable` berarti HTTP 404/410, bukan nol. Gangguan lain menghentikan run agar bisa di-`resume`. Run `completed` berarti seluruh issue terpilih mencapai status akhir, termasuk `unavailable`. Counter menghitung entri mentah tipe target; tabel riwayat tetap deduplikasi berdasarkan ID. Rekonsiliasi seluruh repo belum dijalankan.
 
 PostgreSQL tidak mengekspos port host. Volume database tetap dipertahankan. Skema atau tabel staging lama, jika ada, tidak dihapus dan tidak dipakai worker baru. Mengganti environment tidak mengganti password role pada volume yang sudah diinisialisasi.
 
@@ -147,4 +157,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Berikutnya rekonsiliasi event per issue, lalu PR, review, dan relasi PR–issue. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih tersedia. Berikutnya ukur cakupan dan biaya backfill, lalu lanjutkan PR, review, dan relasi PR–issue. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

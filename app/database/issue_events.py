@@ -4,6 +4,21 @@ from psycopg.rows import DictRow
 from app.database import operational
 
 
+def list_issues(
+    db: Connection[DictRow], repository: str, numbers: list[int]
+) -> list[dict]:
+    return db.execute(
+        """
+        SELECT issue.id, issue.number
+        FROM operational.issues AS issue
+        JOIN operational.repositories AS repo ON repo.id = issue.repository_id
+        WHERE lower(repo.full_name) = lower(%s) AND issue.number = ANY(%s)
+        ORDER BY issue.number
+        """,
+        (repository, numbers),
+    ).fetchall()
+
+
 def insert_issue_events(db: Connection[DictRow], events: list[dict], raw: dict) -> int:
     if not events:
         return 0

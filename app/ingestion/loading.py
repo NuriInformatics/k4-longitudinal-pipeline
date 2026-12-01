@@ -8,7 +8,9 @@ from app.database.connection import connect
 from app.ingestion.issue_events import parse_issue_events
 
 
-def load_and_integrate(raw: dict, resource: str, following: str | None) -> None:
+def load_and_integrate(
+    raw: dict, resource: str, following: str | None, *, issue_id: int | None = None
+) -> None:
     payload = json.loads(raw["response_body"])
     records = [payload] if resource == "repository" else payload
     if not isinstance(records, list) or any(
@@ -19,7 +21,7 @@ def load_and_integrate(raw: dict, resource: str, following: str | None) -> None:
         records = [item for item in records if "pull_request" not in item]
         _validate_issue_labels(records)
     elif resource == "issue_events":
-        records = parse_issue_events(records)
+        records = parse_issue_events(records, issue_id=issue_id)
 
     with connect() as db:
         if resource == "repository":
@@ -28,7 +30,14 @@ def load_and_integrate(raw: dict, resource: str, following: str | None) -> None:
             operational.upsert_issues(db, records, raw)
         elif resource == "issue_events":
             unmatched = event_repo.insert_issue_events(db, records, raw)
-            if unmatched:
+            if issue_id is not None:
+                if unmatched:
+                    raise ValueError(
+                        "Reconciliation issue no longer matches the repository"
+                    )
+                if records:
+                    pipeline_repo.add_observed_events(db, raw["task_id"], len(records))
+            elif unmatched:
                 pipeline_repo.add_unmatched_events(db, raw["task_id"], unmatched)
         else:
             raise ValueError("Unexpected GitHub resource")
