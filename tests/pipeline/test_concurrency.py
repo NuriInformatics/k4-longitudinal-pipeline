@@ -1,20 +1,16 @@
-import os
 import signal
 import subprocess
 import sys
 import time
 import unittest
-from unittest.mock import Mock, patch
+from select import select
 
 from app.database import pipeline as pipeline_repo
 from app.database.connection import connect
-from app.helpers import env
-from app.ingestion.github import GitHubError, fetch
 from app.ingestion.rate_limit import GitHubCooldown
-from tests.pipeline.support import DUMMY_TOKEN, prepare_test_database, requires_postgres
+from tests.pipeline.support import prepare_test_database, requires_postgres
 
 REPOSITORY = "owner/sample"
-ENDPOINT = f"https://api.github.com/repos/{REPOSITORY}/issues"
 HOLD_LOCKS = """
 import sys
 from app.database import pipeline as pipeline_repo
@@ -57,87 +53,60 @@ class ConcurrencyTests(unittest.TestCase):
 
     def test_locks_are_released_when_lock_holder_exits_on_signal(self):
         for signum in (signal.SIGKILL, signal.SIGTERM):
-            with self.subTest(signal=signum.name):
-                holder = subprocess.Popen(
+            with self.subTest(signal=signum.name), connect(autocommit=True) as other:
+                self.assertTrue(pipeline_repo.try_worker_slot(other))
+                with subprocess.Popen(
                     [sys.executable, "-c", HOLD_LOCKS, REPOSITORY],
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
-                )
-                try:
-                    self.assertEqual(holder.stdout.readline().strip(), b"locked")
+                ) as holder:
+                    try:
+                        ready, _, _ = select([holder.stdout], [], [], 10)
+                        self.assertTrue(ready, "Lock holder did not report readiness")
+                        self.assertEqual(holder.stdout.read1(64), b"locked\n")
 
-                    with connect(autocommit=True) as db:
-                        self.assertFalse(
-                            pipeline_repo.try_repository_lock(db, REPOSITORY)
-                        )
+                        with connect(autocommit=True) as db:
+                            self.assertFalse(
+                                pipeline_repo.try_repository_lock(db, REPOSITORY)
+                            )
+                            self.assertFalse(pipeline_repo.try_worker_slot(db))
 
-                    holder.send_signal(signum)
-                    self.assertEqual(holder.wait(timeout=10), -signum)
+                        holder.send_signal(signum)
+                        self.assertEqual(holder.wait(timeout=10), -signum)
 
-                    with connect(autocommit=True) as db:
-                        self.assertTrue(
-                            pipeline_repo.try_repository_lock(db, REPOSITORY)
-                        )
-                        self.assertTrue(pipeline_repo.try_worker_slot(db))
-                finally:
-                    if holder.poll() is None:
-                        holder.kill()
-                        holder.wait(timeout=10)
-                    holder.stdout.close()
-                    holder.stdin.close()
+                        with connect(autocommit=True) as db:
+                            self.assertTrue(
+                                pipeline_repo.try_repository_lock(db, REPOSITORY)
+                            )
+                            self.assertTrue(pipeline_repo.try_worker_slot(db))
+                    finally:
+                        if holder.poll() is None:
+                            holder.kill()
 
     def test_cooldown_is_shared_and_only_extended(self):
-        with connect(autocommit=True) as db:
-            db.execute("UPDATE pipeline.github_rate_limit SET retry_at = now()")
-            self.assertEqual(pipeline_repo.github_cooldown(db), 0)
+        self.addCleanup(_reset_cooldown)
+        with connect(autocommit=True) as writer, connect(autocommit=True) as reader:
+            self.assertEqual(pipeline_repo.github_cooldown(reader), 0)
 
-            pipeline_repo.extend_github_cooldown(db, 30)
-            self.assertGreater(pipeline_repo.github_cooldown(db), 25)
-            pipeline_repo.extend_github_cooldown(db, 1)
-            self.assertGreater(pipeline_repo.github_cooldown(db), 25)
+            pipeline_repo.extend_github_cooldown(writer, 30)
+            self.assertGreater(pipeline_repo.github_cooldown(reader), 25)
+            pipeline_repo.extend_github_cooldown(writer, 1)
+            self.assertGreater(pipeline_repo.github_cooldown(reader), 25)
 
-            db.execute("UPDATE pipeline.github_rate_limit SET retry_at = now()")
-
-    def test_rate_limit_wait_uses_and_extends_shared_cooldown(self):
-        failure = Mock(status_code=429, headers={"Retry-After": "2"})
-        success = Mock(status_code=200)
-        cooldown = Mock(wait=Mock(return_value=True))
-        with (
-            patch.dict(os.environ, {env.GITHUB_TOKEN: DUMMY_TOKEN}),
-            patch("requests.Session.get") as get,
-            patch("app.ingestion.github.save_response"),
-            patch("app.ingestion.github.time.sleep") as wait,
-        ):
-            get.side_effect = [failure, success]
-            fetch("task", REPOSITORY, ENDPOINT, {}, max_attempts=2, cooldown=cooldown)
-
-        cooldown.wait.assert_called_once_with(3700)
-        cooldown.extend.assert_called_once_with(2.0)
-        wait.assert_called_once_with(2.0)
-
-    def test_exhausted_cooldown_fails_before_requesting(self):
-        cooldown = Mock(wait=Mock(return_value=False))
-        with (
-            patch.dict(os.environ, {env.GITHUB_TOKEN: DUMMY_TOKEN}),
-            patch("requests.Session.get") as get,
-            self.assertRaisesRegex(GitHubError, "safety bound"),
-        ):
-            fetch("task", REPOSITORY, ENDPOINT, {}, cooldown=cooldown)
-        get.assert_not_called()
-
-    def test_cooldown_blocks_the_request_until_the_deadline_passes(self):
-        with connect(autocommit=True) as db:
-            db.execute("UPDATE pipeline.github_rate_limit SET retry_at = now()")
-            pipeline_repo.extend_github_cooldown(db, 1)
-
+    def test_cooldown_waits_for_deadline_within_budget(self):
+        self.addCleanup(_reset_cooldown)
+        cooldown = GitHubCooldown()
         started = time.monotonic()
-        self.assertTrue(GitHubCooldown().wait(30))
+        cooldown.extend(1)
+        self.assertTrue(cooldown.wait(30))
         self.assertGreaterEqual(time.monotonic() - started, 0.9)
 
         with connect(autocommit=True) as db:
             self.assertEqual(pipeline_repo.github_cooldown(db), 0)
-            pipeline_repo.extend_github_cooldown(db, 5)
+        cooldown.extend(5)
+        self.assertFalse(cooldown.wait(0.1))
 
-        self.assertFalse(GitHubCooldown().wait(0.1))
-        with connect(autocommit=True) as db:
-            db.execute("UPDATE pipeline.github_rate_limit SET retry_at = now()")
+
+def _reset_cooldown() -> None:
+    with connect() as db:
+        db.execute("UPDATE pipeline.github_rate_limit SET retry_at = now()")

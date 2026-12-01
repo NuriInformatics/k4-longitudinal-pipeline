@@ -1,5 +1,6 @@
 import os
 import unittest
+from contextlib import contextmanager
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -119,15 +120,12 @@ class IncrementalTests(unittest.TestCase):
 
             get.reset_mock()
             get.side_effect = AssertionError("Resume must replay stored raw")
-            with connect() as db:
-                db.execute(
-                    """
-                    ALTER TABLE pipeline.checkpoints ADD CONSTRAINT test_checkpoint_failure
-                    CHECK (next_url IS NOT NULL) NOT VALID
-                    """
-                )
-            with self.assertRaises(CheckViolation):
+            with _reject_final_checkpoint(), self.assertRaises(CheckViolation) as error:
                 execute(run_id)
+            self.assertEqual(
+                error.exception.diag.constraint_name, "test_checkpoint_failure"
+            )
+
             with connect() as db:
                 page = db.execute(
                     """
@@ -144,9 +142,6 @@ class IncrementalTests(unittest.TestCase):
                 self.assertEqual(page["next_url"], incremental_url)
                 self.assertNotEqual(
                     page["source_response_id"], page["pending_response_id"]
-                )
-                db.execute(
-                    "ALTER TABLE pipeline.checkpoints DROP CONSTRAINT test_checkpoint_failure"
                 )
 
             completed = execute(run_id)
@@ -268,4 +263,22 @@ class IncrementalTests(unittest.TestCase):
             self.assertEqual(completed["status"], "completed")
             self.assertTrue(
                 all(task["status"] == "completed" for task in completed["tasks"])
+            )
+
+
+@contextmanager
+def _reject_final_checkpoint():
+    with connect() as db:
+        db.execute(
+            """
+            ALTER TABLE pipeline.checkpoints ADD CONSTRAINT test_checkpoint_failure
+            CHECK (next_url IS NOT NULL) NOT VALID
+            """
+        )
+    try:
+        yield
+    finally:
+        with connect() as db:
+            db.execute(
+                "ALTER TABLE pipeline.checkpoints DROP CONSTRAINT test_checkpoint_failure"
             )

@@ -72,7 +72,9 @@ python3.11 -m venv .venv
 .venv/bin/python -m app.pipeline validate
 ```
 
-`validate` tidak mengakses GitHub atau DB. Perintah lain membaca `PG*` dan `GITHUB_TOKEN` dari environment; CLI lokal juga membaca `.env` sederhana tanpa evaluasi shell. Environment proses diutamakan. Tes integrasi incremental dilewati secara default; aktifkan `PIPELINE_TEST_POSTGRES=1` hanya dengan PostgreSQL uji kosong bernama `pipeline_incremental_test`. Tes memakai respons GitHub simulasi.
+`validate` tidak mengakses GitHub atau DB. Perintah lain membaca `PG*` dan `GITHUB_TOKEN` dari environment; CLI lokal juga membaca `.env` sederhana tanpa evaluasi shell. Environment proses diutamakan.
+
+Tes unit berjalan tanpa PostgreSQL. Untuk tes integrasi, siapkan database uji kosong bernama `pipeline_incremental_test`, arahkan `PG*` ke database itu, lalu jalankan perintah tes dengan `PIPELINE_TEST_POSTGRES=1`. Suite menerapkan migrasi dan mengisi data uji; gunakan database kosong lagi pada rerun. Tes memakai respons GitHub simulasi.
 
 ## Podman
 

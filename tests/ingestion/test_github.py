@@ -101,23 +101,45 @@ class GitHubTests(unittest.TestCase):
             self.assertEqual(session.headers["Authorization"], f"Bearer {DUMMY_TOKEN}")
             self.assertFalse(session.trust_env)
 
-    def test_retry_captures_both_responses(self):
+    def test_rate_limit_retry_captures_both_responses_and_extends_cooldown(self):
         failure = Mock(status_code=429, headers={"Retry-After": "2"})
         success = Mock(status_code=200)
+        cooldown = Mock()
+        cooldown.wait.return_value = True
         with (
             patch.dict("os.environ", {env.GITHUB_TOKEN: DUMMY_TOKEN}),
-            patch("requests.Session.get") as get,
+            patch("requests.Session.get", side_effect=[failure, success]),
             patch(
                 "app.ingestion.github.save_response", side_effect=["first", "second"]
             ) as save,
             patch("app.ingestion.github.time.sleep") as wait,
         ):
-            get.side_effect = [failure, success]
-            result, response = fetch("task", REPOSITORY, ENDPOINT, {}, max_attempts=2)
-            self.assertEqual(result, "second")
-            self.assertIs(response, success)
-            self.assertEqual(save.call_count, 2)
-            wait.assert_called_once_with(2.0)
+            result, response = fetch(
+                "task", REPOSITORY, ENDPOINT, {}, max_attempts=2, cooldown=cooldown
+            )
+
+        self.assertEqual(result, "second")
+        self.assertIs(response, success)
+        self.assertEqual(
+            [call.args[-1] for call in save.call_args_list], [failure, success]
+        )
+        cooldown.wait.assert_called_once_with(3700)
+        cooldown.extend.assert_called_once_with(2.0)
+        wait.assert_called_once_with(2.0)
+
+    def test_exhausted_cooldown_fails_before_requesting(self):
+        cooldown = Mock()
+        cooldown.wait.return_value = False
+        with (
+            patch.dict("os.environ", {env.GITHUB_TOKEN: DUMMY_TOKEN}),
+            patch(
+                "requests.Session.get",
+                side_effect=AssertionError("Cooldown must block the request"),
+            ) as get,
+            self.assertRaisesRegex(GitHubError, "safety bound"),
+        ):
+            fetch("task", REPOSITORY, ENDPOINT, {}, cooldown=cooldown)
+        get.assert_not_called()
 
     def test_forbidden_is_not_retried_without_rate_limit(self):
         response = Mock(status_code=403, headers={}, text="Permission denied")
