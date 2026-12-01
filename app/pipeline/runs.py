@@ -99,12 +99,13 @@ def _plan_tasks(
         return [("issue_events", None)]
     if mode == "pull-requests":
         return [("repository", None), ("pull_requests", None)]
-    if mode == "reconcile-issue-events":
+    if mode in {"reconcile-issue-events", "link-pr-issues"}:
         configuration["coverage"] = "selected_issues"
         numbers = _valid_numbers(issue_numbers)
         issues = event_repo.list_issues(db, repository, numbers)
         _require_all_selected("Issue", numbers, issues)
-        return [("issue_events", issue) for issue in issues]
+        resource = "issue_timeline" if mode == "link-pr-issues" else "issue_events"
+        return [(resource, issue) for issue in issues]
     if mode == "reviews":
         configuration["coverage"] = "selected_pull_requests"
         numbers = _valid_numbers(pull_numbers)
@@ -143,7 +144,7 @@ def _create_task(
         run_id,
         repository,
         resource,
-        issue_id=parent_id if resource == "issue_events" else None,
+        issue_id=parent_id if resource in {"issue_events", "issue_timeline"} else None,
         pull_request_id=parent_id if resource == "reviews" else None,
     )
 

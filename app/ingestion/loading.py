@@ -6,11 +6,13 @@ from psycopg.rows import DictRow
 from app.database import issue_events as event_repo
 from app.database import operational
 from app.database import pipeline as pipeline_repo
+from app.database import pull_request_issue_links as link_repo
 from app.database import pull_requests as pull_repo
 from app.database import raw as raw_repo
 from app.database import reviews as review_repo
 from app.database.connection import connect
 from app.ingestion.issue_events import parse_issue_events
+from app.ingestion.issue_timeline import parse_link_evidence
 from app.ingestion.pull_requests import parse_pull_requests
 from app.ingestion.reviews import parse_reviews
 
@@ -38,24 +40,43 @@ def load_and_integrate(
         records = parse_pull_requests(records)
     elif resource == "reviews":
         records = parse_reviews(records)
+    elif resource == "issue_timeline":
+        records = parse_link_evidence(records, raw["repository"])
 
     with connect() as db:
-        if resource == "repository":
-            operational.upsert_repository(db, records[0], raw)
-        elif resource == "issues":
-            operational.upsert_issues(db, records, raw)
-        elif resource == "pull_requests":
-            pull_repo.upsert_pull_requests(db, records, raw)
-        elif resource == "issue_events":
-            _integrate_issue_events(db, records, raw, issue_id)
-        elif resource == "reviews" and pull_request_id is not None:
-            review_repo.upsert_reviews(db, records, raw, pull_request_id)
-            if records:
-                pipeline_repo.add_observed_reviews(db, raw["task_id"], len(records))
-        else:
-            raise ValueError("Unexpected GitHub resource")
+        _integrate_records(db, raw, resource, records, issue_id, pull_request_id)
         raw_repo.set_processing_status(db, raw["id"], "processed")
         pipeline_repo.advance_checkpoint(db, raw["task_id"], raw["id"], following)
+
+
+def _integrate_records(
+    db: Connection[DictRow],
+    raw: dict,
+    resource: str,
+    records: list[dict],
+    issue_id: int | None,
+    pull_request_id: int | None,
+) -> None:
+    if resource == "repository":
+        operational.upsert_repository(db, records[0], raw)
+    elif resource == "issues":
+        operational.upsert_issues(db, records, raw)
+    elif resource == "pull_requests":
+        pull_repo.upsert_pull_requests(db, records, raw)
+    elif resource == "issue_events":
+        _integrate_issue_events(db, records, raw, issue_id)
+    elif resource == "reviews" and pull_request_id is not None:
+        review_repo.upsert_reviews(db, records, raw, pull_request_id)
+        if records:
+            pipeline_repo.add_observed_reviews(db, raw["task_id"], len(records))
+    elif resource == "issue_timeline" and issue_id is not None:
+        if records:
+            unmatched = link_repo.insert_links(db, records, raw, issue_id)
+            pipeline_repo.add_link_event_counts(
+                db, raw["task_id"], len(records) - unmatched, unmatched
+            )
+    else:
+        raise ValueError("Unexpected GitHub resource or missing scope")
 
 
 def _integrate_issue_events(

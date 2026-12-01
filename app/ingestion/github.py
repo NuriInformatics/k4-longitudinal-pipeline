@@ -21,6 +21,7 @@ _RESOURCE_QUERY_KEYS = {
     "repository": set(),
     "issues": {"per_page", "state", "sort", "direction", "since"},
     "issue_events": {"per_page"},
+    "issue_timeline": {"per_page"},
     "pull_requests": {"per_page", "state", "sort", "direction"},
     "reviews": {"per_page"},
 }
@@ -34,6 +35,10 @@ class GitHubError(RuntimeError):
 def _resource_path(resource: str, parent_number: int | None) -> str:
     if resource == "issue_events" and parent_number is not None:
         return f"/issues/{parent_number}/events"
+    if resource == "issue_timeline":
+        if parent_number is None:
+            raise GitHubError("An issue number is required for timeline events")
+        return f"/issues/{parent_number}/timeline"
     if resource == "reviews":
         if parent_number is None:
             raise GitHubError("A pull request number is required for reviews")
@@ -82,7 +87,7 @@ def resource_filters(
 ) -> dict[str, str | int]:
     if resource == "repository":
         return {}
-    if resource in {"issue_events", "reviews"}:
+    if resource in {"issue_events", "issue_timeline", "reviews"}:
         return {"per_page": page_size}
 
     filters: dict[str, str | int] = {

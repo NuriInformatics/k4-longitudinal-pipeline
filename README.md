@@ -157,7 +157,22 @@ Terapkan `009_pull_request_reviews.sql` sebelum memakai worker baru, termasuk `s
 podman compose run --rm worker reviews --repo elysiajs/elysia --pull 9 --pull 31 --page-size 10 --max-pages 1
 ```
 
-Tiap PR punya checkpoint sendiri. Batas halaman berlaku untuk seluruh pemanggilan; `resume --run-id RUN_ID` melanjutkan run yang sama. Task `completed` dengan `observed_reviews=0` berbeda dari `unavailable` (HTTP 404/410). Counter menghitung entri yang diproses, termasuk duplikat; tabel `operational.reviews` menyimpan observasi terbaru per ID. Waktu submit dan akun reviewer bisa kosong. Run ini tidak mengubah cursor issue. Sampel dua PR bukan bukti cakupan historis. Relasi PR–issue belum diambil.
+Tiap PR punya checkpoint sendiri. Batas halaman berlaku untuk seluruh pemanggilan; `resume --run-id RUN_ID` melanjutkan run yang sama. Task `completed` dengan `observed_reviews=0` berbeda dari `unavailable` (HTTP 404/410). Counter menghitung entri yang diproses, termasuk duplikat; tabel `operational.reviews` menyimpan observasi terbaru per ID. Waktu submit dan akun reviewer bisa kosong. Run ini tidak mengubah cursor issue. Sampel dua PR bukan bukti cakupan historis.
+
+### Relasi PR–issue
+
+Terapkan migrasi `010_pull_request_issue_links.sql` sebelum memakai worker baru, termasuk `status` dan `resume`. Ambil issue dan PR dengan `initial` dan `pull-requests`, lalu pilih nomor issue yang sudah tersimpan. Ulangi `--issue` untuk memilih beberapa issue:
+
+```bash
+podman compose run --rm worker link-pr-issues --repo elysiajs/elysia --issue 59 --page-size 2 --max-pages 1
+```
+
+Lanjutkan dengan `resume --run-id RUN_ID`. Worker hanya membuat relasi dengan PR lokal dalam repo yang sama:
+
+- `references`: timeline issue mencatat `cross-referenced` dari PR. Bukan bukti penutupan.
+- `closing_commit_match`: event `closed` menyebut commit di repo yang sama; SHA cocok dengan tepat satu PR lokal yang sudah merged saat event terjadi. Ini kecocokan commit, bukan atribusi penutupan langsung ke PR.
+
+Tiap relasi menyimpan respons raw timeline dan respons raw PR yang dipakai. `matched_link_events` dan `unmatched_link_events` menghitung kandidat yang berhasil atau gagal dicocokkan, bukan jumlah relasi unik. Kandidat tanpa PR lokal atau dengan beberapa kecocokan tidak dipaksakan menjadi relasi. Setelah menambah data PR, mulai run baru untuk mencocokkan ulang. `unavailable` (HTTP 404/410) bukan hasil kosong. Referensi lintas repo dan closure tanpa `commit_id` tetap hanya di raw; tidak adanya relasi bukan berarti tidak pernah ada referensi atau penutupan.
 
 PostgreSQL tidak mengekspos port host. Volume database tetap dipertahankan. Skema atau tabel staging lama, jika ada, tidak dihapus dan tidak dipakai worker baru. Mengganti environment tidak mengganti password role pada volume yang sudah diinisialisasi.
 
@@ -179,4 +194,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR dan review terpilih sudah lulus uji live terbatas. Berikutnya: relasi PR–issue. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, dan referensi PR–issue sudah lulus uji live terbatas. Berikutnya: release dan resolusi commit tag. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

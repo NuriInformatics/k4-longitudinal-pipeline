@@ -27,11 +27,15 @@ def _build_parser() -> argparse.ArgumentParser:
     reconcile = commands.add_parser(
         "reconcile-issue-events", help="Ambil riwayat untuk issue yang dipilih"
     )
-    reconcile.add_argument("--issue", type=int, action="append", required=True)
+    links = commands.add_parser(
+        "link-pr-issues", help="Cari bukti relasi PR pada timeline issue"
+    )
+    for command in (reconcile, links):
+        command.add_argument("--issue", type=int, action="append", required=True)
     pulls = commands.add_parser("pull-requests", help="Ambil pull request repositori")
     reviews = commands.add_parser("reviews", help="Ambil review untuk PR yang dipilih")
     reviews.add_argument("--pull", type=int, action="append", required=True)
-    scans = (initial, incremental, issue_events, reconcile, pulls, reviews)
+    scans = (initial, incremental, issue_events, reconcile, pulls, reviews, links)
     page_sizes = constants.ISSUE_PAGE_SIZES
     for command in scans:
         command.add_argument("--repo", required=True)
@@ -98,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
 def _run_id(args: argparse.Namespace) -> str | UUID:
     if args.command == "resume":
         return args.run_id
-    if args.command == "reconcile-issue-events":
+    if args.command in {"reconcile-issue-events", "link-pr-issues"}:
         return create_run(
             args.repo, args.page_size, mode=args.command, issue_numbers=args.issue
         )

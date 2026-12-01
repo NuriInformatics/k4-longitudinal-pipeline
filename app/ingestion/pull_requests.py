@@ -1,5 +1,3 @@
-from string import hexdigits
-
 from app.ingestion import github_fields
 
 
@@ -32,19 +30,11 @@ def _parse_pull_request(item: dict) -> dict:
         "merged_at": merged_at,
         "base_sha": _ref_sha(item.get("base")),
         "head_sha": _ref_sha(item.get("head")),
-        "merge_sha": _sha(merge_sha) if merge_sha is not None else None,
+        "merge_sha": github_fields.commit_sha(merge_sha)
+        if merge_sha is not None
+        else None,
     }
 
 
 def _ref_sha(ref: object) -> str:
-    return _sha(ref.get("sha") if isinstance(ref, dict) else None)
-
-
-def _sha(value: object) -> str:
-    if (
-        not isinstance(value, str)
-        or len(value) != 40
-        or any(c not in hexdigits for c in value)
-    ):
-        raise ValueError("Unexpected GitHub pull request commit SHA")
-    return value
+    return github_fields.commit_sha(ref.get("sha") if isinstance(ref, dict) else None)

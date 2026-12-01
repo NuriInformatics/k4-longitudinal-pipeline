@@ -1,4 +1,5 @@
 from datetime import datetime
+from string import hexdigits
 
 
 def positive_id(value: object, upper: int = 2**63) -> int:
@@ -21,6 +22,16 @@ def timestamp(value: object) -> datetime:
 
 def optional_timestamp(value: object) -> datetime | None:
     return None if value is None else timestamp(value)
+
+
+def commit_sha(value: object) -> str:
+    if (
+        not isinstance(value, str)
+        or len(value) != 40
+        or any(c not in hexdigits for c in value)
+    ):
+        raise ValueError("Unexpected GitHub commit SHA")
+    return value
 
 
 def account(user: object) -> dict | None:

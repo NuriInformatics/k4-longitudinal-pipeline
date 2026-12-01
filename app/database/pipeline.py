@@ -146,7 +146,7 @@ def list_tasks(db: Connection[DictRow], run_id: str | UUID) -> list[dict]:
         SELECT task.id, task.repository, task.resource, task.status, task.attempts,
                task.error, task.unmatched_events, task.issue_id, task.observed_events,
                issue.number AS issue_number, task.pull_request_id, task.observed_reviews,
-               pr.number AS pull_request_number
+               pr.number AS pull_request_number, task.matched_link_events, task.unmatched_link_events
         FROM pipeline.tasks AS task
         LEFT JOIN operational.issues AS issue ON issue.id = task.issue_id
         LEFT JOIN operational.pull_requests AS pr ON pr.id = task.pull_request_id
@@ -243,6 +243,20 @@ def add_observed_reviews(db: Connection[DictRow], task_id: UUID, count: int) -> 
         WHERE id = %s
         """,
         (count, task_id),
+    )
+
+
+def add_link_event_counts(
+    db: Connection[DictRow], task_id: UUID, matched: int, unmatched: int
+) -> None:
+    db.execute(
+        """
+        UPDATE pipeline.tasks
+        SET matched_link_events = matched_link_events + %s,
+            unmatched_link_events = unmatched_link_events + %s
+        WHERE id = %s
+        """,
+        (matched, unmatched, task_id),
     )
 
 
