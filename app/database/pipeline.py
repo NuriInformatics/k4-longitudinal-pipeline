@@ -108,14 +108,16 @@ def insert_task(
     run_id: str,
     repository: str,
     resource: str,
+    *,
     issue_id: int | None = None,
+    pull_request_id: int | None = None,
 ) -> None:
     db.execute(
         """
-        INSERT INTO pipeline.tasks (id, run_id, repository, resource, issue_id)
-        VALUES (%s, %s, %s, %s, %s)
+        INSERT INTO pipeline.tasks (id, run_id, repository, resource, issue_id, pull_request_id)
+        VALUES (%s, %s, %s, %s, %s, %s)
         """,
-        (task_id, run_id, repository, resource, issue_id),
+        (task_id, run_id, repository, resource, issue_id, pull_request_id),
     )
 
 
@@ -143,11 +145,13 @@ def list_tasks(db: Connection[DictRow], run_id: str | UUID) -> list[dict]:
         """
         SELECT task.id, task.repository, task.resource, task.status, task.attempts,
                task.error, task.unmatched_events, task.issue_id, task.observed_events,
-               issue.number AS issue_number
+               issue.number AS issue_number, task.pull_request_id, task.observed_reviews,
+               pr.number AS pull_request_number
         FROM pipeline.tasks AS task
         LEFT JOIN operational.issues AS issue ON issue.id = task.issue_id
+        LEFT JOIN operational.pull_requests AS pr ON pr.id = task.pull_request_id
         WHERE task.run_id = %s
-        ORDER BY task.resource, issue.number
+        ORDER BY task.resource, COALESCE(issue.number, pr.number)
         """,
         (run_id,),
     ).fetchall()
@@ -225,6 +229,17 @@ def add_observed_events(db: Connection[DictRow], task_id: UUID, count: int) -> N
         """
         UPDATE pipeline.tasks
         SET observed_events = observed_events + %s
+        WHERE id = %s
+        """,
+        (count, task_id),
+    )
+
+
+def add_observed_reviews(db: Connection[DictRow], task_id: UUID, count: int) -> None:
+    db.execute(
+        """
+        UPDATE pipeline.tasks
+        SET observed_reviews = observed_reviews + %s
         WHERE id = %s
         """,
         (count, task_id),

@@ -108,8 +108,30 @@ class GitHubTests(unittest.TestCase):
                 REPOSITORY_ID,
                 {"per_page": 10},
                 resource="issue_events",
-                issue_number=1,
+                parent_number=1,
             )
+
+    def test_review_continuation_keeps_pull_request_scope(self):
+        url = f"https://api.github.com/repositories/{REPOSITORY_ID}/pulls/1/reviews?per_page=10&page=2"
+
+        def continuation(link):
+            return next_page(
+                f'<{link}>; rel="next"',
+                REPOSITORY,
+                REPOSITORY_ID,
+                {"per_page": 10},
+                resource="reviews",
+                parent_number=1,
+            )
+
+        self.assertEqual(continuation(url), url)
+        for invalid in (
+            url.replace("/pulls/1/", "/pulls/2/"),
+            url.replace("/reviews?", "/comments?"),
+            url.replace("per_page=10", "per_page=20"),
+        ):
+            with self.subTest(url=invalid), self.assertRaises(GitHubError):
+                continuation(invalid)
 
     def test_fetch_sends_token_only_to_validated_endpoint_without_redirects(self):
         with (

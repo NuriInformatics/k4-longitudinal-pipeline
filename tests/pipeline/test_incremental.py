@@ -196,8 +196,8 @@ class IncrementalTests(unittest.TestCase):
         first_issue = OPEN_ISSUE | {"id": 200}
         second_issue = OPEN_ISSUE | {"id": 201, "number": 2}
 
-        def stop_after_commit(raw, resource, following):
-            load_and_integrate(raw, resource, following)
+        def stop_after_commit(raw, resource, following, **scope):
+            load_and_integrate(raw, resource, following, **scope)
             if resource == "issues":
                 raise SystemExit(1)
 

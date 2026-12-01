@@ -22,6 +22,7 @@ _RESOURCE_QUERY_KEYS = {
     "issues": {"per_page", "state", "sort", "direction", "since"},
     "issue_events": {"per_page"},
     "pull_requests": {"per_page", "state", "sort", "direction"},
+    "reviews": {"per_page"},
 }
 
 
@@ -30,16 +31,20 @@ class GitHubError(RuntimeError):
     pass
 
 
-def _resource_path(resource: str, issue_number: int | None) -> str:
-    if resource == "issue_events" and issue_number is not None:
-        return f"/issues/{issue_number}/events"
+def _resource_path(resource: str, parent_number: int | None) -> str:
+    if resource == "issue_events" and parent_number is not None:
+        return f"/issues/{parent_number}/events"
+    if resource == "reviews":
+        if parent_number is None:
+            raise GitHubError("A pull request number is required for reviews")
+        return f"/pulls/{parent_number}/reviews"
     return _RESOURCE_PATHS[resource]
 
 
 def resource_url(
-    repository: str, resource: str, *, issue_number: int | None = None
+    repository: str, resource: str, *, parent_number: int | None = None
 ) -> str:
-    return f"{constants.GITHUB_API_URL}/repos/{repository}{_resource_path(resource, issue_number)}"
+    return f"{constants.GITHUB_API_URL}/repos/{repository}{_resource_path(resource, parent_number)}"
 
 
 def _validated_query(
@@ -47,13 +52,13 @@ def _validated_query(
     repository: str,
     repository_id: int | None,
     resource: str,
-    issue_number: int | None,
+    parent_number: int | None,
 ) -> dict[str, list[str]]:
     try:
         parsed = urlsplit(url)
     except ValueError:
         raise GitHubError("Malformed GitHub URL") from None
-    suffix = _resource_path(resource, issue_number)
+    suffix = _resource_path(resource, parent_number)
     allowed_paths = {f"/repos/{repository}{suffix}"}
     if repository_id is not None and suffix:
         allowed_paths.add(f"/repositories/{repository_id}{suffix}")
@@ -77,7 +82,7 @@ def resource_filters(
 ) -> dict[str, str | int]:
     if resource == "repository":
         return {}
-    if resource == "issue_events":
+    if resource in {"issue_events", "reviews"}:
         return {"per_page": page_size}
 
     filters: dict[str, str | int] = {
@@ -98,7 +103,7 @@ def next_page(
     filters: dict[str, str | int],
     *,
     resource: str = "issues",
-    issue_number: int | None = None,
+    parent_number: int | None = None,
 ) -> str | None:
     links = [
         link["url"]
@@ -111,7 +116,7 @@ def next_page(
         raise GitHubError("GitHub returned multiple continuation links")
 
     url = links[0]
-    params = _validated_query(url, repository, repository_id, resource, issue_number)
+    params = _validated_query(url, repository, repository_id, resource, parent_number)
     actual = {
         key: value for key, value in params.items() if key not in _PAGINATION_PARAMS
     }
@@ -129,7 +134,7 @@ def fetch(
     *,
     resource: str = "issues",
     repository_id: int | None = None,
-    issue_number: int | None = None,
+    parent_number: int | None = None,
     max_attempts: int = 4,
     max_wait: int = 3700,
     cooldown=None,
@@ -137,7 +142,7 @@ def fetch(
     token = os.environ.get(env.GITHUB_TOKEN)
     if not token:
         raise GitHubError(f"{env.GITHUB_TOKEN} is not configured")
-    _validated_query(endpoint, repository, repository_id, resource, issue_number)
+    _validated_query(endpoint, repository, repository_id, resource, parent_number)
     if cooldown is not None and not cooldown.wait(max_wait):
         raise GitHubError("Shared rate-limit cooldown exceeds the safety bound")
 
@@ -156,11 +161,10 @@ def fetch(
                 time.sleep(_backoff(attempt))
                 continue
 
-            unavailable = (
-                resource == "issue_events"
-                and issue_number is not None
-                and response.status_code in {HTTPStatus.NOT_FOUND, HTTPStatus.GONE}
-            )
+            unavailable = parent_number is not None and response.status_code in {
+                HTTPStatus.NOT_FOUND,
+                HTTPStatus.GONE,
+            }
             response_id = save_response(
                 task_id, repository, endpoint, params, response, pending=unavailable
             )

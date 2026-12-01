@@ -122,11 +122,11 @@ def _process_pages(
         if not raw:
             raw = _fetch_page(task, checkpoint, repository_id, fail_after_raw)
 
-        if task["issue_id"] is not None and raw["http_status"] in {
+        if _parent_number(task) is not None and raw["http_status"] in {
             HTTPStatus.NOT_FOUND,
             HTTPStatus.GONE,
         }:
-            _mark_issue_unavailable(raw)
+            _mark_unavailable(raw)
             return "unavailable", count + 1
 
         following = (
@@ -134,20 +134,23 @@ def _process_pages(
             if repository_id is not None
             else None
         )
-        _integrate_page(task, raw, following)
+        load_and_integrate(
+            raw,
+            resource,
+            following,
+            issue_id=task["issue_id"],
+            pull_request_id=task["pull_request_id"],
+        )
         count += 1
         if following and max_pages and count >= max_pages:
             return "paused", count
 
 
-def _integrate_page(task: dict, raw: dict, following: str | None) -> None:
-    if task["issue_id"] is None:
-        load_and_integrate(raw, task["resource"], following)
-    else:
-        load_and_integrate(raw, task["resource"], following, issue_id=task["issue_id"])
+def _parent_number(task: dict) -> int | None:
+    return task["issue_number"] or task["pull_request_number"]
 
 
-def _mark_issue_unavailable(raw: dict) -> None:
+def _mark_unavailable(raw: dict) -> None:
     with connect() as db:
         raw_repo.set_processing_status(db, raw["id"], "http_error")
         pipeline_repo.advance_checkpoint(db, raw["task_id"], raw["id"], None)
@@ -166,7 +169,7 @@ def _continuation(
             repository_id,
             filters,
             resource=task["resource"],
-            issue_number=task["issue_number"],
+            parent_number=_parent_number(task),
         )
         if following == raw["endpoint"]:
             raise GitHubError("GitHub returned a repeated pagination URL")
@@ -194,7 +197,7 @@ def _fetch_page(
         checkpoint["next_params"],
         resource=task["resource"],
         repository_id=repository_id,
-        issue_number=task["issue_number"],
+        parent_number=_parent_number(task),
         cooldown=GitHubCooldown(),
     )
     if fail_after_raw:

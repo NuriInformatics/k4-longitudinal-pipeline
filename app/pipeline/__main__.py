@@ -9,7 +9,7 @@ from app.helpers.output import print_error, print_json
 from app.ingestion.github import GitHubError
 from app.pipeline.runner import InjectedFailure, WorkerBusy, execute
 from app.pipeline.runs import (
-    InvalidIssueSelection,
+    InvalidSelection,
     MissingIssueBaseline,
     create_run,
     status,
@@ -29,7 +29,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     reconcile.add_argument("--issue", type=int, action="append", required=True)
     pulls = commands.add_parser("pull-requests", help="Ambil pull request repositori")
-    scans = (initial, incremental, issue_events, reconcile, pulls)
+    reviews = commands.add_parser("reviews", help="Ambil review untuk PR yang dipilih")
+    reviews.add_argument("--pull", type=int, action="append", required=True)
+    scans = (initial, incremental, issue_events, reconcile, pulls, reviews)
     page_sizes = constants.ISSUE_PAGE_SIZES
     for command in scans:
         command.add_argument("--repo", required=True)
@@ -80,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     except (
         GitHubError,
         InjectedFailure,
-        InvalidIssueSelection,
+        InvalidSelection,
         MissingIssueBaseline,
         WorkerBusy,
     ) as error:
@@ -99,6 +101,10 @@ def _run_id(args: argparse.Namespace) -> str | UUID:
     if args.command == "reconcile-issue-events":
         return create_run(
             args.repo, args.page_size, mode=args.command, issue_numbers=args.issue
+        )
+    if args.command == "reviews":
+        return create_run(
+            args.repo, args.page_size, mode=args.command, pull_numbers=args.pull
         )
     return create_run(args.repo, args.page_size, mode=args.command)
 

@@ -4,6 +4,21 @@ from psycopg.rows import DictRow
 from app.database import operational
 
 
+def list_pull_requests(
+    db: Connection[DictRow], repository: str, numbers: list[int]
+) -> list[dict]:
+    return db.execute(
+        """
+        SELECT pr.id, pr.number
+        FROM operational.pull_requests AS pr
+        JOIN operational.repositories AS repo ON repo.id = pr.repository_id
+        WHERE lower(repo.full_name) = lower(%s) AND pr.number = ANY(%s)
+        ORDER BY pr.number
+        """,
+        (repository, numbers),
+    ).fetchall()
+
+
 def upsert_pull_requests(
     db: Connection[DictRow], records: list[dict], raw: dict
 ) -> None:

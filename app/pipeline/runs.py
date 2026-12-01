@@ -9,6 +9,7 @@ from psycopg.rows import DictRow
 from app.config import load_study
 from app.database import issue_events as event_repo
 from app.database import pipeline as pipeline_repo
+from app.database import pull_requests as pull_repo
 from app.database.connection import connect
 from app.helpers import constants
 from app.ingestion.github import resource_filters, resource_url
@@ -18,7 +19,7 @@ class MissingIssueBaseline(ValueError):
     pass
 
 
-class InvalidIssueSelection(ValueError):
+class InvalidSelection(ValueError):
     pass
 
 
@@ -48,6 +49,7 @@ def create_run(
     mode: str = "initial",
     *,
     issue_numbers: list[int] | None = None,
+    pull_numbers: list[int] | None = None,
 ) -> str:
     study = load_study()
     if repository not in study.repositories:
@@ -71,38 +73,57 @@ def create_run(
 
     with connect() as db:
         study_id = pipeline_repo.store_study(db, fingerprint, definition)
-        resources = ("repository", "issues")
-        if mode == "incremental":
-            configuration["issues_since"] = issue_since(db, study_id, repository)
-        elif mode == "pull-requests":
-            resources = ("repository", "pull_requests")
-        elif mode == "issue-events":
-            _require_issue_baseline(db, study_id, repository)
-            resources = ("issue_events",)
-        elif mode == "reconcile-issue-events":
-            _require_issue_baseline(db, study_id, repository)
-            configuration["coverage"] = "selected_issues"
-
+        tasks = _plan_tasks(
+            db, study_id, mode, configuration, issue_numbers, pull_numbers
+        )
         pipeline_repo.insert_run(db, run_id, study_id, mode, configuration)
-        if mode == "reconcile-issue-events":
-            _create_issue_event_tasks(db, run_id, configuration, issue_numbers)
-        else:
-            for resource in resources:
-                _create_task(db, run_id, resource, configuration)
+        for resource, parent in tasks:
+            _create_task(db, run_id, resource, configuration, parent=parent)
     return run_id
 
 
-def _create_issue_event_tasks(
-    db: Connection[DictRow], run_id: str, configuration: dict, numbers: list[int] | None
-) -> None:
+def _plan_tasks(
+    db: Connection[DictRow],
+    study_id: UUID,
+    mode: str,
+    configuration: dict,
+    issue_numbers: list[int] | None,
+    pull_numbers: list[int] | None,
+) -> list[tuple[str, dict | None]]:
+    repository = configuration["repository"]
+    if mode == "incremental":
+        configuration["issues_since"] = issue_since(db, study_id, repository)
+    if mode in {"issue-events", "reconcile-issue-events"}:
+        _require_issue_baseline(db, study_id, repository)
+    if mode == "issue-events":
+        return [("issue_events", None)]
+    if mode == "pull-requests":
+        return [("repository", None), ("pull_requests", None)]
+    if mode == "reconcile-issue-events":
+        configuration["coverage"] = "selected_issues"
+        numbers = _valid_numbers(issue_numbers)
+        issues = event_repo.list_issues(db, repository, numbers)
+        _require_all_selected("Issue", numbers, issues)
+        return [("issue_events", issue) for issue in issues]
+    if mode == "reviews":
+        configuration["coverage"] = "selected_pull_requests"
+        numbers = _valid_numbers(pull_numbers)
+        pulls = pull_repo.list_pull_requests(db, repository, numbers)
+        _require_all_selected("PR", numbers, pulls)
+        return [("reviews", pull) for pull in pulls]
+    return [("repository", None), ("issues", None)]
+
+
+def _valid_numbers(numbers: list[int] | None) -> list[int]:
     if not numbers or any(type(n) is not int or not 0 < n < 2**31 for n in numbers):
-        raise InvalidIssueSelection("Masukkan nomor issue positif yang valid.")
-    issues = event_repo.list_issues(db, configuration["repository"], numbers)
-    missing = sorted(set(numbers) - {issue["number"] for issue in issues})
+        raise InvalidSelection("Masukkan nomor positif yang valid.")
+    return numbers
+
+
+def _require_all_selected(kind: str, numbers: list[int], parents: list[dict]) -> None:
+    missing = sorted(set(numbers) - {parent["number"] for parent in parents})
     if missing:
-        raise InvalidIssueSelection(f"Issue belum terintegrasi di repo ini: {missing}")
-    for issue in issues:
-        _create_task(db, run_id, "issue_events", configuration, issue=issue)
+        raise InvalidSelection(f"{kind} belum terintegrasi di repo ini: {missing}")
 
 
 def _create_task(
@@ -111,16 +132,23 @@ def _create_task(
     resource: str,
     configuration: dict,
     *,
-    issue: dict | None = None,
+    parent: dict | None = None,
 ) -> None:
     task_id = str(uuid4())
     repository = configuration["repository"]
+    parent_id = parent["id"] if parent else None
     pipeline_repo.insert_task(
-        db, task_id, run_id, repository, resource, issue["id"] if issue else None
+        db,
+        task_id,
+        run_id,
+        repository,
+        resource,
+        issue_id=parent_id if resource == "issue_events" else None,
+        pull_request_id=parent_id if resource == "reviews" else None,
     )
 
     url = resource_url(
-        repository, resource, issue_number=issue["number"] if issue else None
+        repository, resource, parent_number=parent["number"] if parent else None
     )
     params = resource_filters(
         resource, configuration["page_size"], configuration.get("issues_since")

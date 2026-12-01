@@ -11,7 +11,7 @@ from app.database.connection import connect
 from app.helpers import constants, env
 from app.pipeline.__main__ import main
 from app.pipeline.runner import InjectedFailure, execute
-from app.pipeline.runs import InvalidIssueSelection, create_run, status
+from app.pipeline.runs import InvalidSelection, create_run, status
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
@@ -39,7 +39,7 @@ class EventReconciliationTests(unittest.TestCase):
             patch("requests.Session.get") as get,
         ):
             _seed_issue_snapshot(get)
-            with self.assertRaisesRegex(InvalidIssueSelection, "99"):
+            with self.assertRaisesRegex(InvalidSelection, "99"):
                 create_run(
                     REPOSITORY, mode="reconcile-issue-events", issue_numbers=[99]
                 )

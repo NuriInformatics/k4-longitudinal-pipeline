@@ -1,17 +1,27 @@
 import json
 
+from psycopg import Connection
+from psycopg.rows import DictRow
+
 from app.database import issue_events as event_repo
 from app.database import operational
 from app.database import pipeline as pipeline_repo
 from app.database import pull_requests as pull_repo
 from app.database import raw as raw_repo
+from app.database import reviews as review_repo
 from app.database.connection import connect
 from app.ingestion.issue_events import parse_issue_events
 from app.ingestion.pull_requests import parse_pull_requests
+from app.ingestion.reviews import parse_reviews
 
 
 def load_and_integrate(
-    raw: dict, resource: str, following: str | None, *, issue_id: int | None = None
+    raw: dict,
+    resource: str,
+    following: str | None,
+    *,
+    issue_id: int | None = None,
+    pull_request_id: int | None = None,
 ) -> None:
     payload = json.loads(raw["response_body"])
     records = [payload] if resource == "repository" else payload
@@ -26,6 +36,8 @@ def load_and_integrate(
         records = parse_issue_events(records, issue_id=issue_id)
     elif resource == "pull_requests":
         records = parse_pull_requests(records)
+    elif resource == "reviews":
+        records = parse_reviews(records)
 
     with connect() as db:
         if resource == "repository":
@@ -35,20 +47,28 @@ def load_and_integrate(
         elif resource == "pull_requests":
             pull_repo.upsert_pull_requests(db, records, raw)
         elif resource == "issue_events":
-            unmatched = event_repo.insert_issue_events(db, records, raw)
-            if issue_id is not None:
-                if unmatched:
-                    raise ValueError(
-                        "Reconciliation issue no longer matches the repository"
-                    )
-                if records:
-                    pipeline_repo.add_observed_events(db, raw["task_id"], len(records))
-            elif unmatched:
-                pipeline_repo.add_unmatched_events(db, raw["task_id"], unmatched)
+            _integrate_issue_events(db, records, raw, issue_id)
+        elif resource == "reviews" and pull_request_id is not None:
+            review_repo.upsert_reviews(db, records, raw, pull_request_id)
+            if records:
+                pipeline_repo.add_observed_reviews(db, raw["task_id"], len(records))
         else:
             raise ValueError("Unexpected GitHub resource")
         raw_repo.set_processing_status(db, raw["id"], "processed")
         pipeline_repo.advance_checkpoint(db, raw["task_id"], raw["id"], following)
+
+
+def _integrate_issue_events(
+    db: Connection[DictRow], records: list[dict], raw: dict, issue_id: int | None
+) -> None:
+    unmatched = event_repo.insert_issue_events(db, records, raw)
+    if issue_id is not None:
+        if unmatched:
+            raise ValueError("Reconciliation issue no longer matches the repository")
+        if records:
+            pipeline_repo.add_observed_events(db, raw["task_id"], len(records))
+    elif unmatched:
+        pipeline_repo.add_unmatched_events(db, raw["task_id"], unmatched)
 
 
 def _validate_issue_labels(records: list[dict]) -> None:

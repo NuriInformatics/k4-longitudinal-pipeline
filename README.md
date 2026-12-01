@@ -31,6 +31,7 @@ app/
     operational.py   # Repositori GitHub, akun, issue, label terkini
     issue_events.py  # Riwayat label, close, reopen
     pull_requests.py # PR, status merge, SHA dari API
+    reviews.py       # Review, akun reviewer, provenance
     pipeline.py      # Studi, run, task, checkpoint
     raw.py           # Respons HTTP mentah
   pipeline/          # CLI dan alur worker
@@ -146,7 +147,17 @@ Terapkan migrasi `008_pull_requests.sql` sebelum mengambil PR. Tidak perlu basel
 podman compose run --rm worker pull-requests --repo elysiajs/elysia --page-size 100 --max-pages 1
 ```
 
-Gunakan `resume --run-id RUN_ID` untuk melanjutkan. PR tertutup hanya dihitung merged jika `merged_at` terisi. `merge_sha` menyimpan SHA yang dilaporkan GitHub setelah merge, bukan SHA merge percobaan pada PR terbuka. Run baru memindai ulang dari awal tanpa `since` atau filter periode. Uji terbatas tidak membuktikan cakupan historis; review dan relasi PR–issue belum diambil.
+Gunakan `resume --run-id RUN_ID` untuk melanjutkan. PR tertutup hanya dihitung merged jika `merged_at` terisi. `merge_sha` menyimpan SHA yang dilaporkan GitHub setelah merge, bukan SHA merge percobaan pada PR terbuka. Run baru memindai ulang dari awal tanpa `since` atau filter periode. Uji terbatas tidak membuktikan cakupan historis.
+
+### Review PR terpilih
+
+Terapkan `009_pull_request_reviews.sql` sebelum memakai worker baru, termasuk `status` dan `resume`. Pilih nomor PR yang sudah tersimpan dari run `pull-requests`. Ulangi `--pull` untuk memilih beberapa PR:
+
+```bash
+podman compose run --rm worker reviews --repo elysiajs/elysia --pull 9 --pull 31 --page-size 10 --max-pages 1
+```
+
+Tiap PR punya checkpoint sendiri. Batas halaman berlaku untuk seluruh pemanggilan; `resume --run-id RUN_ID` melanjutkan run yang sama. Task `completed` dengan `observed_reviews=0` berbeda dari `unavailable` (HTTP 404/410). Counter menghitung entri yang diproses, termasuk duplikat; tabel `operational.reviews` menyimpan observasi terbaru per ID. Waktu submit dan akun reviewer bisa kosong. Run ini tidak mengubah cursor issue. Sampel dua PR bukan bukti cakupan historis. Relasi PR–issue belum diambil.
 
 PostgreSQL tidak mengekspos port host. Volume database tetap dipertahankan. Skema atau tabel staging lama, jika ada, tidak dihapus dan tidak dipakai worker baru. Mengganti environment tidak mengganti password role pada volume yang sudah diinisialisasi.
 
@@ -168,4 +179,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR sudah lulus uji live terbatas. Berikutnya: review dan relasi PR–issue. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR dan review terpilih sudah lulus uji live terbatas. Berikutnya: relasi PR–issue. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
