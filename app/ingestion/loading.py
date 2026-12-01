@@ -1,0 +1,40 @@
+import json
+
+from app.database import operational
+from app.database import pipeline as pipeline_repo
+from app.database import raw as raw_repo
+from app.database.connection import connect
+
+
+def load_and_integrate(raw: dict, resource: str, following: str | None) -> None:
+    payload = json.loads(raw["response_body"])
+    records = [payload] if resource == "repository" else payload
+    if not isinstance(records, list) or any(
+        not isinstance(item, dict) for item in records
+    ):
+        raise ValueError("Unexpected GitHub response shape")
+    if resource == "issues":
+        records = [item for item in records if "pull_request" not in item]
+        _validate_issue_labels(records)
+
+    with connect() as db:
+        if resource == "repository":
+            operational.upsert_repository(db, records[0], raw)
+        else:
+            operational.upsert_issues(db, records, raw)
+        raw_repo.set_processing_status(db, raw["id"], "processed")
+        pipeline_repo.advance_checkpoint(db, raw["task_id"], raw["id"], following)
+
+
+def _validate_issue_labels(records: list[dict]) -> None:
+    for item in records:
+        labels = item.get("labels")
+        if not isinstance(labels, list) or any(
+            not isinstance(label, dict)
+            or type(label.get("id")) is not int
+            or not 0 < label["id"] < 2**63
+            or not isinstance(label.get("name"), str)
+            or not label["name"].strip()
+            for label in labels
+        ):
+            raise ValueError("Unexpected GitHub issue labels")

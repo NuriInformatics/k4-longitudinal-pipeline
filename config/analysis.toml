@@ -1,0 +1,8 @@
+# Konfigurasi awal; belum dipakai oleh runner static analysis.
+# Tool dan daftar filter final ditetapkan setelah pilot, bukan diasumsikan siap.
+language = "TypeScript"
+tool_status = "pending_pilot"
+include_extensions = [".ts", ".tsx"]
+exclude_directories = ["node_modules", "vendor", "dist", "build", "coverage", "__tests__", "tests", "test"]
+exclude_patterns = ["*.d.ts", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx"]
+# File hasil generasi di luar pola ini memerlukan aturan khusus per repositori.

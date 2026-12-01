@@ -1,0 +1,217 @@
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from psycopg import Connection
+from psycopg.rows import DictRow
+from psycopg.types.json import Jsonb
+
+
+# Share the old global lock so a worker running the serial version cannot overlap.
+def try_worker_slot(db: Connection[DictRow]) -> bool:
+    lock_key = 289112024
+    compatible = db.execute(
+        "SELECT pg_try_advisory_lock_shared(%s) AS acquired", (lock_key,)
+    ).fetchone()["acquired"]
+    if not compatible:
+        return False
+    for slot in range(2):
+        if db.execute(
+            "SELECT pg_try_advisory_lock(%s, %s) AS acquired", (lock_key, slot)
+        ).fetchone()["acquired"]:
+            return True
+    db.execute("SELECT pg_advisory_unlock_shared(%s)", (lock_key,))
+    return False
+
+
+def try_repository_lock(db: Connection[DictRow], repository: str) -> bool:
+    return db.execute(
+        "SELECT pg_try_advisory_lock(289112025, hashtext(lower(%s))) AS acquired",
+        (repository,),
+    ).fetchone()["acquired"]
+
+
+def github_cooldown(db: Connection[DictRow]) -> float:
+    return db.execute(
+        """
+        SELECT GREATEST(0, EXTRACT(EPOCH FROM (retry_at - clock_timestamp())))::double precision
+               AS seconds
+        FROM pipeline.github_rate_limit
+        WHERE singleton
+        """
+    ).fetchone()["seconds"]
+
+
+def extend_github_cooldown(db: Connection[DictRow], seconds: float) -> None:
+    db.execute(
+        """
+        UPDATE pipeline.github_rate_limit
+        SET retry_at = greatest(
+            retry_at, clock_timestamp() + make_interval(secs => %s)
+        )
+        WHERE singleton
+        """,
+        (seconds,),
+    )
+
+
+def store_study(db: Connection[DictRow], fingerprint: str, definition: dict) -> UUID:
+    db.execute(
+        """
+        INSERT INTO analytics.studies (id, config_hash, definition)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (config_hash) DO NOTHING
+        """,
+        (str(uuid4()), fingerprint, Jsonb(definition)),
+    )
+    return db.execute(
+        "SELECT id FROM analytics.studies WHERE config_hash = %s",
+        (fingerprint,),
+    ).fetchone()["id"]
+
+
+def latest_completed_issue_run_start(
+    db: Connection[DictRow], study_id: UUID, repository: str
+) -> datetime | None:
+    previous = db.execute(
+        """
+        SELECT run.started_at
+        FROM pipeline.runs AS run
+        JOIN pipeline.tasks AS task ON task.run_id = run.id
+        WHERE run.study_id = %s
+          AND run.status = 'completed'
+          AND task.repository = %s
+          AND task.resource = 'issues'
+          AND task.status = 'completed'
+        ORDER BY run.started_at DESC
+        LIMIT 1
+        """,
+        (study_id, repository),
+    ).fetchone()
+    return None if previous is None else previous["started_at"]
+
+
+def insert_run(
+    db: Connection[DictRow], run_id: str, study_id: UUID, mode: str, configuration: dict
+) -> None:
+    db.execute(
+        """
+        INSERT INTO pipeline.runs (id, study_id, mode, status, configuration)
+        VALUES (%s, %s, %s, 'pending', %s)
+        """,
+        (run_id, study_id, mode, Jsonb(configuration)),
+    )
+
+
+def insert_task(
+    db: Connection[DictRow], task_id: str, run_id: str, repository: str, resource: str
+) -> None:
+    db.execute(
+        """
+        INSERT INTO pipeline.tasks (id, run_id, repository, resource)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (task_id, run_id, repository, resource),
+    )
+
+
+def insert_checkpoint(
+    db: Connection[DictRow], task_id: str, url: str, params: dict
+) -> None:
+    db.execute(
+        """
+        INSERT INTO pipeline.checkpoints (task_id, next_url, next_params, status)
+        VALUES (%s, %s, %s, 'pending')
+        """,
+        (task_id, url, Jsonb(params)),
+    )
+
+
+def get_run(db: Connection[DictRow], run_id: str | UUID) -> dict | None:
+    return db.execute(
+        "SELECT * FROM pipeline.runs WHERE id = %s",
+        (run_id,),
+    ).fetchone()
+
+
+def list_tasks(db: Connection[DictRow], run_id: str | UUID) -> list[dict]:
+    return db.execute(
+        """
+        SELECT id, repository, resource, status, attempts, error
+        FROM pipeline.tasks
+        WHERE run_id = %s
+        ORDER BY resource
+        """,
+        (run_id,),
+    ).fetchall()
+
+
+def has_unfinished_tasks(db: Connection[DictRow], run_id: str | UUID) -> bool:
+    return db.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1
+            FROM pipeline.tasks
+            WHERE run_id = %s AND status != 'completed'
+        ) AS unfinished
+        """,
+        (run_id,),
+    ).fetchone()["unfinished"]
+
+
+def set_run_status(db: Connection[DictRow], run_id: str | UUID, status: str) -> None:
+    db.execute(
+        """
+        UPDATE pipeline.runs
+        SET status = %s,
+            finished_at = CASE WHEN %s THEN now() ELSE NULL END
+        WHERE id = %s
+        """,
+        (status, status == "completed", run_id),
+    )
+
+
+def start_task_attempt(db: Connection[DictRow], task_id: UUID) -> None:
+    db.execute(
+        """
+        UPDATE pipeline.tasks
+        SET status = 'running', attempts = attempts + 1, error = NULL
+        WHERE id = %s
+        """,
+        (task_id,),
+    )
+
+
+def set_task_status(
+    db: Connection[DictRow], task_id: UUID, status: str, *, error: str | None = None
+) -> None:
+    db.execute(
+        """
+        UPDATE pipeline.tasks
+        SET status = %s, error = %s
+        WHERE id = %s
+        """,
+        (status, error, task_id),
+    )
+
+
+def get_checkpoint(db: Connection[DictRow], task_id: UUID) -> dict:
+    return db.execute(
+        "SELECT * FROM pipeline.checkpoints WHERE task_id = %s",
+        (task_id,),
+    ).fetchone()
+
+
+def advance_checkpoint(
+    db: Connection[DictRow], task_id: UUID, response_id: UUID, next_url: str | None
+) -> None:
+    db.execute(
+        """
+        UPDATE pipeline.checkpoints
+        SET next_url = %s,
+            next_params = '{}',
+            status = %s,
+            last_response_id = %s
+        WHERE task_id = %s
+        """,
+        (next_url, "running" if next_url else "completed", response_id, task_id),
+    )

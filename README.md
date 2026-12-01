@@ -1,0 +1,135 @@
+# GitHub Longitudinal Dataset
+
+Pipeline untuk mempelajari hubungan perubahan source TypeScript dengan laporan bug bulan berikutnya.
+
+## Konfigurasi penelitian
+
+- Repositori: `honojs/hono`, `elysiajs/elysia`, `n8n-io/n8n`, `prisma/orm`; audit kelengkapan masih diperlukan.
+- Periode bersama: Januari 2023–Desember 2025, UTC.
+- Python CLI + `requests` untuk GitHub + psycopg/PostgreSQL + Git/static analysis + Podman.
+- Respons mentah disimpan di PostgreSQL, bukan object storage.
+- Ringkasan repo–bulan direncanakan sebagai materialized view hasil SQL, bukan tabel input. API nanti hanya membaca hasilnya dengan filter versi, repo, dan bulan; worker menangani ingestion dan refresh. Framework belum dipilih, endpoint belum dibuat.
+- Notebook, Kafka, Airflow belum diperlukan.
+- Catatan perubahan dan kelanjutan lokal: [handoff terbaru](artefact/handoff/README.md).
+
+Research questions:
+
+1. Bagaimana tren bulanan perubahan kode dan laporan bug pada masing-masing repositori?
+2. Bagaimana jumlah laporan bug bulan berikutnya berbeda antara bulan dengan churn rendah dan tinggi dalam repositori yang sama?
+3. Bagaimana pola tersebut berbeda antarrepositori?
+
+Churn bukan otomatis perubahan untuk memperbaiki bug. Laporan bug bukan seluruh cacat aktual; hubungan observasional bukan bukti sebab-akibat.
+
+## Struktur
+
+```text
+app/
+  config.py
+  ingestion/         # GitHub HTTP, persiapan raw, transaksi integrasi
+  code_analysis/     # Git, snapshot, churn, metrik
+  database/          # Koneksi, migrasi, dan query per domain
+    operational.py   # Repo GitHub, issue, kontributor
+    pipeline.py      # Studi, run, task, checkpoint
+    raw.py           # Respons HTTP mentah
+  pipeline/          # CLI dan alur worker
+config/              # Konfigurasi studi dan aturan analisis
+sql/
+  migrations/
+  features/
+  analytics/
+tests/
+  ingestion/
+  code_analysis/
+  pipeline/
+docs/                # Khusus persiapan/sumber LaTeX; dilacak Git
+data/                # Workspace dan state; diabaikan Git
+artefact/            # Desain, hasil, catatan; diabaikan Git
+Makefile             # make smoke: uji pilot PostgreSQL/GitHub
+```
+
+## Status implementasi
+
+Pilot metadata repo dan issue memakai `requests.Session` untuk fetch GitHub. Worker menyimpan respons utuh di `raw.api_responses`, membaca dan menyaringnya, lalu langsung upsert ke `operational`. Upsert, status raw, dan checkpoint commit bersama; tidak ada loading ke staging. PR tidak dihitung sebagai issue. `resume` melanjutkan run yang sama.
+
+`incremental` mengambil issue berdasarkan waktu pembaruan (`since`). Per repositori dan konfigurasi studi, batasnya adalah waktu mulai run issue terakhir yang `completed`, dikurangi lima menit. Overlap ini membaca ulang perubahan dekat batas; upsert berdasarkan ID mencegah duplikasi issue. Run `paused` atau `failed` tidak memajukan batas, dan `resume` memakai nilai `since` yang sudah tersimpan. Overlap tidak menjamin pagination lengkap jika daftar GitHub berubah saat dibaca.
+
+Worker menolak Link yang mengubah filter issue. Respons itu tetap disimpan sebagai `rejected`, tanpa upsert atau perubahan checkpoint. `resume` melewatinya dan mengambil ulang halaman yang sama. Jalankan `migrate` untuk menerapkan `002_rejected_responses.sql` sebelum memakai worker baru.
+
+Worker memegang satu lock repositori dan satu dari dua slot global. Worker lain untuk repo yang sama atau slot yang penuh ditolak dan dapat di-`resume` dengan run ID yang sama. Cooldown rate limit credential disimpan di `pipeline.github_rate_limit`, ditunggu sebelum request, dan hanya diperpanjang saat GitHub membalas rate limit. Jalankan `migrate` untuk `003_github_rate_limit.sql`.
+
+Worker menyimpan akun pembuka issue dan menormalkan label yang terlihat pada respons issue terbaru. Ini belum mencakup riwayat pemasangan label, close, atau reopen. Jalankan `migrate` agar skema `004_accounts.sql` dan `005_issue_labels.sql` tersedia sebelum menjalankan worker baru.
+
+Cakupan pilot **bukan** data historis lengkap. `initial` dan `resume` lulus smoke test GitHub live dengan Hono. Baseline Elysia selesai, lalu incremental live selesai dengan respons kosong. Dua worker live bersamaan pada repo berbeda sudah terverifikasi lewat `pg_locks`. Upsert incremental live nonkosong terverifikasi pada n8n: 43 entri, 42 PR disaring, 1 issue terhubung ke raw incremental. Rollback dan pemulihan Link yang ditolak diuji dengan respons simulasi. Pagination GitHub bukan snapshot konsisten. Snapshot kode, metrik TypeScript, dataset bulanan, dan API baca hasil belum tersedia.
+
+## Menjalankan lokal
+
+Python >=3.11:
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m app.pipeline validate
+```
+
+`validate` tidak mengakses GitHub atau DB. Perintah lain membaca `PG*` dan `GITHUB_TOKEN` dari environment; CLI lokal juga membaca `.env` sederhana tanpa evaluasi shell. Environment proses diutamakan. Tes integrasi incremental dilewati secara default; aktifkan `PIPELINE_TEST_POSTGRES=1` hanya dengan PostgreSQL uji kosong bernama `pipeline_incremental_test`. Tes memakai respons GitHub simulasi.
+
+## Podman
+
+Jika `.env` sudah ada, **jangan timpa dengan `.env.example`**. Isi `POSTGRES_PASSWORD` lokal yang kuat dan `GITHUB_TOKEN` untuk akses GitHub. Jangan mengganti password database yang sudah diinisialisasi hanya dengan mengedit `.env`.
+
+Untuk uji live singkat dari root proyek, gunakan Make, Python 3, dan Podman Compose yang mendukung `up --wait`:
+
+```bash
+make smoke
+```
+
+Jika Compose tidak bisa terhubung ke Podman rootless, jalankan `systemctl --user start podman.socket` dulu.
+
+Target memakai proyek Compose `longitudinal-manual`, terpisah dari proyek utama. Target membangun worker, memvalidasi studi, menunggu PostgreSQL siap, menjalankan migrasi, lalu mengambil satu halaman issue Hono (maksimal lima entri). Jika run `paused`, target memakai ID yang sama untuk `resume` satu halaman lagi. `paused` pada akhir uji normal; ini bukan pengambilan riwayat lengkap atau tes incremental. Untuk berhenti tanpa menghapus volume uji: `podman compose -p longitudinal-manual down`.
+
+Untuk menjalankan langkah satu per satu pada proyek utama:
+
+```bash
+podman compose build worker
+podman compose up -d db
+podman compose run --rm worker migrate
+podman compose run --rm worker initial --repo honojs/hono --page-size 5 --max-pages 1
+```
+
+`initial` mencetak run ID. Status `paused` normal jika batas halaman tercapai. Ganti `RUN_ID` dengan UUID tersebut:
+
+```bash
+podman compose run --rm worker status --run-id RUN_ID
+podman compose run --rm worker resume --run-id RUN_ID --max-pages 1
+```
+
+Setelah `initial` berstatus `completed`, jalankan sinkronisasi baru:
+
+```bash
+podman compose run --rm worker incremental --repo honojs/hono --page-size 5 --max-pages 1
+```
+
+Jika hasilnya `paused` atau `failed`, gunakan `resume` dengan UUID dari run incremental tersebut. Pakai `--max-pages 0` untuk berjalan sampai halaman terakhir.
+
+PostgreSQL tidak mengekspos port host. Volume database tetap dipertahankan. Skema atau tabel staging lama, jika ada, tidak dihapus dan tidak dipakai worker baru. Mengganti environment tidak mengganti password role pada volume yang sudah diinisialisasi.
+
+Untuk berhenti tanpa menghapus volume:
+
+```bash
+podman compose down
+```
+
+Worker memakai `PG*` untuk PostgreSQL melalui psycopg. Git/tool TypeScript, lock dependensi transitif, dan digest image belum ditambahkan. `*.egg-info` hanya metadata instalasi yang dapat dibuat ulang; folder itu diabaikan Git.
+
+## Dokumentasi desain lokal
+
+- [Struktur proyek](artefact/design/project-structure.md)
+- [ERD dan database](artefact/design/erd.md)
+- [Alur pipeline](artefact/design/pipeline-flow.md)
+
+Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder lokalnya ada. Diagram memakai Mermaid. Dokumen merupakan rancangan target; status implementasi aktual tercatat di README ini.
+
+## Langkah berikutnya
+
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. Berikutnya M4: audit empat repositori dan cakupan entitas. Audit pagination tidak membuktikan cakupan lengkap; rekonsiliasi masih diperlukan. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

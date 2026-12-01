@@ -1,0 +1,83 @@
+import argparse
+import sys
+from uuid import UUID
+
+from app.config import load_environment, load_study
+from app.database.connection import migrate
+from app.helpers import constants
+from app.helpers.output import print_error, print_json
+from app.ingestion.github import GitHubError
+from app.pipeline.runner import InjectedFailure, WorkerBusy, execute
+from app.pipeline.runs import MissingIssueBaseline, create_run, status
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Pipeline dataset longitudinal GitHub")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("validate")
+    commands.add_parser("migrate")
+    initial = commands.add_parser("initial", help="Ingestion pilot satu repositori")
+    incremental = commands.add_parser("incremental", help="Sinkronisasi issue terbaru")
+    page_sizes = constants.ISSUE_PAGE_SIZES
+    for command in (initial, incremental):
+        command.add_argument("--repo", required=True)
+        command.add_argument(
+            "--page-size",
+            type=int,
+            default=constants.DEFAULT_ISSUE_PAGE_SIZE,
+            choices=page_sizes,
+            metavar=f"{page_sizes[0]}-{page_sizes[-1]}",
+        )
+    resume = commands.add_parser("resume")
+    status_command = commands.add_parser("status")
+    for command in (resume, status_command):
+        command.add_argument("--run-id", required=True, type=UUID)
+    for command in (initial, incremental, resume):
+        command.add_argument(
+            "--max-pages",
+            type=int,
+            default=constants.DEFAULT_PILOT_MAX_PAGES,
+            help="Batas halaman issue; 0 berarti tanpa batas",
+        )
+        command.add_argument(
+            "--fail-after-raw", action="store_true", help=argparse.SUPPRESS
+        )
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if getattr(args, "max_pages", 0) < 0:
+        parser.error("--max-pages tidak boleh negatif")
+
+    try:
+        if args.command == "validate":
+            print_json(load_study().model_dump(mode="json"))
+            return 0
+        load_environment()
+        if args.command == "migrate":
+            result = {"applied": migrate()}
+        elif args.command == "status":
+            result = status(args.run_id)
+        else:
+            run_id = (
+                args.run_id
+                if args.command == "resume"
+                else create_run(args.repo, args.page_size, mode=args.command)
+            )
+            print(f"Run ID: {run_id}", file=sys.stderr, flush=True)
+            result = execute(run_id, args.max_pages, args.fail_after_raw)
+    except (GitHubError, InjectedFailure, MissingIssueBaseline, WorkerBusy) as error:
+        print_error(str(error))
+        return 1
+    except Exception as error:  # noqa: BLE001
+        print_error(f"Pipeline gagal: {type(error).__name__}.")
+        return 1
+    print_json(result)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

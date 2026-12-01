@@ -1,0 +1,14 @@
+title = "Hubungan Aktivitas Perubahan Kode dengan Jumlah Laporan Bug Bulan Berikutnya pada Proyek Open Source"
+source_language = "TypeScript"
+timezone = "UTC"
+
+# Interval bersama [start, end_exclusive); kelengkapan diverifikasi melalui pilot.
+start = 2023-01-01
+end_exclusive = 2026-01-01
+repositories = ["honojs/hono", "elysiajs/elysia", "n8n-io/n8n", "prisma/orm"]
+
+research_questions = [
+  "Bagaimana tren bulanan perubahan kode dan laporan bug pada masing-masing repositori?",
+  "Bagaimana jumlah laporan bug bulan berikutnya berbeda antara bulan dengan churn rendah dan tinggi dalam repositori yang sama?",
+  "Bagaimana pola tersebut berbeda antarrepositori?",
+]

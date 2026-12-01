@@ -1,0 +1,40 @@
+services:
+  worker:
+    build: .
+    command: ["validate"]
+    environment:
+      STUDY_CONFIG: /service/config/study.toml
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: github_uts
+      PGUSER: github_uts
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD di .env}
+      PIPELINE_DATA: /service/data
+    volumes:
+      - ./config:/service/config:ro,z
+      - pipeline_data:/service/data
+      - pipeline_artefact:/service/artefact
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17.5-bookworm
+    environment:
+      POSTGRES_DB: github_uts
+      POSTGRES_USER: github_uts
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD di .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "github_uts", "-d", "github_uts"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Tidak mengekspos database ke host.
+
+volumes:
+  postgres_data:
+  pipeline_data:
+  pipeline_artefact:
