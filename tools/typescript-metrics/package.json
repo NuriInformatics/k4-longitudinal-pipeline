@@ -1,0 +1,11 @@
+{
+  "name": "typescript-metrics-pilot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test analyze.test.mjs"
+  },
+  "dependencies": {
+    "typescript": "5.9.3"
+  }
+}

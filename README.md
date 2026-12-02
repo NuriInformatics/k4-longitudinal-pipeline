@@ -233,6 +233,10 @@ Churn adalah jumlah baris ditambah dan dihapus. Setiap commit di jalur first-par
 
 Scope `.ts`/`.tsx` memakai filter kandidat di `config/analysis.toml`. Filter diterapkan sebelum deteksi rename 50%. Rename tanpa edit dalam scope tidak menambah churn; file yang masuk atau keluar scope dihitung sebagai penambahan atau penghapusan. Bulan dengan binary atau diff gagal berstatus `partial` dan churn `null`, bukan nol. JSON mencatat SHA tip, versi Git, dan hash konfigurasi. Tidak ada checkout, akses DB, atau request API.
 
+## Pilot metrik TypeScript
+
+[Analyzer pilot](tools/typescript-metrics/README.md) menghitung LOC dan kompleksitas fungsi dari teks TypeScript/TSX, tanpa menjalankan source. Audit lima snapshot Elysia menemukan bahwa filter churn awal masih menyertakan `example/` dan `build.ts`. Scope produksi belum ditetapkan lintas repo dan runner metrik belum terhubung ke snapshot atau DB.
+
 ## Dokumentasi desain lokal
 
 - [Struktur proyek](artefact/design/project-structure.md)
