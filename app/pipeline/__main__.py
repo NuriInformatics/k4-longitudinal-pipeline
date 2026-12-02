@@ -78,7 +78,10 @@ def _build_parser() -> argparse.ArgumentParser:
     metrics.add_argument(
         "--store", action="store_true", help="Simpan hasil ke PostgreSQL"
     )
-    for command in (history, snapshots, churn, metrics):
+    code_dataset = commands.add_parser(
+        "code-dataset", help="Buat versi pilot fitur kode bulanan di PostgreSQL"
+    )
+    for command in (history, snapshots, churn, metrics, code_dataset):
         command.add_argument("--repo", required=True)
         command.add_argument("--path", required=True, type=Path)
         command.add_argument("--ref", required=True)
@@ -126,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
             result = status(args.run_id)
         elif args.command == "git-history":
             result = ingest_history(args.repo, args.path, args.ref)
+        elif args.command == "code-dataset":
+            result = store_metrics(args.repo, args.path, args.ref, versioned=True)
         else:
             run_id = _run_id(args)
             print(f"Run ID: {run_id}", file=sys.stderr, flush=True)

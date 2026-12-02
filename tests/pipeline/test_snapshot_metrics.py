@@ -1,14 +1,20 @@
+import io
+import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+from uuid import UUID
 
 from app.code_analysis import metrics
 from app.config import load_study
+from app.database import dataset_snapshots as dataset_repo
 from app.database import snapshot_metrics as metrics_repo
 from app.database.connection import connect
 from app.helpers import env
+from app.pipeline.__main__ import main
 from app.pipeline.runner import execute
 from app.pipeline.runs import create_run
 from app.pipeline.snapshot_metrics import store_metrics
@@ -36,13 +42,17 @@ class SnapshotMetricsTests(unittest.TestCase):
         git_fixture.git_command(
             self.path, "remote", "add", "origin", f"https://github.com/{REPOSITORY}"
         )
-        (self.path / "code.ts").write_text("function value() { return 1; }\n")
+        (self.path / "code.ts").write_text(
+            "function value() { return 1; } function two() {} function four() {}\n"
+        )
         git_fixture.commit(self.path, "Before study", "2022-12-31")
         (self.path / "broken.ts").write_text("const broken = ;\n")
         git_fixture.commit(self.path, "Broken", "2023-02-01")
 
         study = load_study().model_copy(update={"repositories": [REPOSITORY]})
-        self.enterContext(patch.object(metrics, "load_study", return_value=study))
+        self.enterContext(
+            patch("app.pipeline.snapshot_metrics.load_study", return_value=study)
+        )
         metadata = {
             "id": 12345672,
             "full_name": REPOSITORY,
@@ -92,6 +102,95 @@ class SnapshotMetricsTests(unittest.TestCase):
         self.assertNotEqual(changed["config_hash"], first["config_hash"])
         self.assertFalse(changed["snapshot_metrics"][jan]["reused"])
 
+    def test_unavailable_empty_and_no_functions_are_distinct(self):
+        (self.path / "code.ts").unlink()
+        (self.path / "broken.ts").unlink()
+        git_fixture.commit(self.path, "No source", "2023-03-01")
+        (self.path / "types.ts").write_text("type Value = number;\n")
+        git_fixture.commit(self.path, "No functions", "2023-04-01")
+
+        actual_prepare = metrics.prepare_metrics
+
+        def mark_first_month_unavailable(*args):
+            git_dir, pathspecs, plan = actual_prepare(*args)
+            plan["snapshots"][0].update(
+                commit_sha=None, committed_at=None, status="no_eligible_commit"
+            )
+            return git_dir, pathspecs, plan
+
+        with patch.object(
+            metrics, "prepare_metrics", side_effect=mark_first_month_unavailable
+        ):
+            result = self._code_dataset()
+        jan, feb, mar, apr = result["code_features"][:4]
+        self.assertEqual(jan["snapshot_status"], "no_eligible_commit")
+        self.assertIsNone(jan["metrics_status"])
+        self.assertIsNone(jan["loc"])
+        self.assertEqual(feb["metrics_status"], "partial")
+        self.assertEqual(
+            (mar["metrics_status"], mar["loc"], mar["function_count"]), ("empty", 0, 0)
+        )
+        self.assertEqual(
+            (apr["metrics_status"], apr["loc"], apr["function_count"]),
+            ("complete", 1, 0),
+        )
+        self.assertIsNone(mar["complexity_p90"])
+        self.assertIsNone(apr["complexity_p90"])
+        self.assertEqual(apr["loc_delta"], 1)
+
+    def test_versions_pin_results_and_aggregate_without_loc_duplication(self):
+        first = self._code_dataset()
+        jan, feb, mar = first["code_features"][:3]
+        self.assertEqual(
+            (jan["loc"], jan["file_count"], jan["function_count"]), (1, 1, 3)
+        )
+        self.assertAlmostEqual(float(jan["complexity_mean"]), 7 / 3)
+        self.assertEqual((jan["complexity_median"], jan["complexity_max"]), (2, 4))
+        self.assertAlmostEqual(jan["complexity_p90"], 3.6)
+        self.assertIsNone(jan["loc_delta"])
+        self.assertEqual(feb["metrics_status"], "partial")
+        self.assertIsNone(feb["loc"])
+        self.assertIsNone(feb["complexity_mean"])
+        self.assertEqual(feb["analysis_run_id"], mar["analysis_run_id"])
+
+        (self.path / "broken.ts").unlink()
+        git_fixture.commit(self.path, "Fix", "2023-03-01")
+        second = self._code_dataset()
+        self.assertNotEqual(first["dataset_version_id"], second["dataset_version_id"])
+        self.assertEqual(
+            second["code_features"][0]["analysis_run_id"], jan["analysis_run_id"]
+        )
+        self.assertEqual(second["code_features"][2]["metrics_status"], "complete")
+        self.assertIsNone(second["code_features"][2]["loc_delta"])
+        self.assertEqual(second["code_features"][3]["loc_delta"], 0)
+        with connect() as db:
+            original = dataset_repo.read_features(db, UUID(first["dataset_version_id"]))
+        self.assertEqual(str(original[2]["analysis_run_id"]), mar["analysis_run_id"])
+        self.assertIsNone(original[2]["loc"])
+
+    def _code_dataset(self):
+        output = io.StringIO()
+        with (
+            patch("app.pipeline.__main__.load_environment"),
+            patch.object(metrics, "_analyze", side_effect=_fixture_analyze),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(
+                main(
+                    [
+                        "code-dataset",
+                        "--repo",
+                        REPOSITORY,
+                        "--path",
+                        str(self.path),
+                        "--ref",
+                        REF,
+                    ]
+                ),
+                0,
+            )
+        return json.loads(output.getvalue())
+
     def _check_rollback(self):
         original = metrics_repo.insert_result
 
@@ -121,7 +220,7 @@ class SnapshotMetricsTests(unittest.TestCase):
                 JOIN operational.function_metrics AS func ON func.file_metric_id = file.id
                 JOIN operational.analysis_runs AS run ON run.id = file.analysis_run_id
                 JOIN operational.commits AS commit ON commit.id = run.commit_id
-                WHERE run.id = %s
+                WHERE run.id = %s AND func.name = 'value'
                 """,
                 (run_id,),
             ).fetchone()
@@ -150,12 +249,18 @@ def _fixture_analyze(inputs, _version):
             "loc": 1,
             "functions": [
                 {
-                    "function_key": "0:30",
-                    "name": "value",
+                    "function_key": key,
+                    "name": name,
                     "start_line": 1,
                     "end_line": 1,
-                    "cyclomatic_complexity": 1,
+                    "cyclomatic_complexity": score,
                 }
+                for key, name, score in (
+                    ("0:30", "value", 1),
+                    ("31:48", "two", 2),
+                    ("49:67", "four", 4),
+                )
+                if item["path"] == "code.ts"
             ],
         }
         for item in inputs

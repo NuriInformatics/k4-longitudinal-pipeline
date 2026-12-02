@@ -7,7 +7,7 @@ from pathlib import Path
 from app.code_analysis import git
 from app.code_analysis.snapshots import monthly_snapshots, open_study_revision
 from app.code_analysis.source_scope import load_source_scope
-from app.config import ROOT, load_study
+from app.config import ROOT, Study, load_study
 
 _ANALYZER = ROOT / "tools" / "typescript-metrics" / "analyze.mjs"
 
@@ -17,7 +17,7 @@ class MetricsError(ValueError):
 
 
 def measure_metrics(repository: str, path: Path, ref: str) -> dict:
-    git_dir, pathspecs, plan = prepare_metrics(repository, path, ref)
+    git_dir, pathspecs, plan = prepare_metrics(load_study(), repository, path, ref)
     plan["snapshot_metrics"] = {
         sha: measure_snapshot(git_dir, sha, pathspecs, plan["tool_version"])
         for sha in snapshot_shas(plan["snapshots"])
@@ -26,9 +26,8 @@ def measure_metrics(repository: str, path: Path, ref: str) -> dict:
 
 
 def prepare_metrics(
-    repository: str, path: Path, ref: str
+    study: Study, repository: str, path: Path, ref: str
 ) -> tuple[Path, list[str], dict]:
-    study = load_study()
     git_dir, tip = open_study_revision(study, repository, path, ref)
     pathspecs, scope = load_source_scope(repository)
     version = json.loads(_ANALYZER.with_name("package.json").read_bytes())[

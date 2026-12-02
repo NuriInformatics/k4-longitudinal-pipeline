@@ -7,16 +7,25 @@ from psycopg import Connection
 from psycopg.rows import DictRow
 
 from app.code_analysis import git, metrics
+from app.config import Study, load_study
+from app.database import dataset_snapshots as dataset_repo
 from app.database import git_history as history_repo
 from app.database import operational
 from app.database import pipeline as pipeline_repo
 from app.database import snapshot_metrics as metrics_repo
 from app.database.connection import connect
 from app.pipeline.runner import WorkerBusy
+from app.pipeline.studies import store_study
+
+_TRANSFORM_VERSION = "snapshot-code-v1"
+_SELECTION_RULE = "first-parent-before-next-month-utc-v1"
 
 
-def store_metrics(repository: str, path: Path, ref: str) -> dict:
-    git_dir, pathspecs, plan = metrics.prepare_metrics(repository, path, ref)
+def store_metrics(
+    repository: str, path: Path, ref: str, *, versioned: bool = False
+) -> dict:
+    study = load_study()
+    git_dir, pathspecs, plan = metrics.prepare_metrics(study, repository, path, ref)
     configuration = _configuration(plan, pathspecs)
     fingerprint = hashlib.sha256(
         json.dumps(configuration, sort_keys=True).encode()
@@ -30,7 +39,40 @@ def store_metrics(repository: str, path: Path, ref: str) -> dict:
             results[sha] = _store_snapshot(
                 db, repository_id, git_dir, sha, configuration, fingerprint
             )
-    return {**plan, "config_hash": fingerprint, "snapshot_metrics": results}
+        result = {**plan, "config_hash": fingerprint, "snapshot_metrics": results}
+        if versioned:
+            result.update(_build_version(db, study, repository_id, result))
+    return result
+
+
+def _build_version(
+    db: Connection[DictRow], study: Study, repository_id: int, plan: dict
+) -> dict:
+    manifest = {
+        key: plan[key]
+        for key in (
+            "repository",
+            "ref",
+            "tip_sha",
+            "config_hash",
+            "analysis_config_sha256",
+        )
+    }
+    with db.transaction():
+        study_id = store_study(db, study)
+        version_id = dataset_repo.insert_version(
+            db, study_id, _TRANSFORM_VERSION, manifest
+        )
+        dataset_repo.insert_snapshots(
+            db,
+            version_id,
+            repository_id,
+            _SELECTION_RULE,
+            plan["snapshots"],
+            plan["snapshot_metrics"],
+        )
+        features = dataset_repo.read_features(db, version_id)
+    return {"dataset_version_id": version_id, "code_features": features}
 
 
 def _configuration(plan: dict, pathspecs: list[str]) -> dict:

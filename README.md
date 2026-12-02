@@ -248,7 +248,20 @@ Runner membaca blob Git lokal tanpa checkout atau menjalankan source. `snapshots
 
 Tanpa `--store`, perintah tidak mengakses DB. Untuk menyimpan hasil, arahkan `PG*` ke DB tujuan, terapkan `013_snapshot_metrics.sql` lewat `migrate`, lalu tambahkan `--store`. Metadata repo harus sudah tersimpan, tetapi `git-history` tidak wajib. Commit snapshot yang belum ada diimpor saat diperlukan, termasuk commit sebelum periode yang dipakai ulang.
 
-`--store` mengembalikan ID hasil, status, LOC total, dan `reused` per SHA. Hasil `complete`/`empty` dipakai ulang untuk repo, SHA, tool, versi, dan konfigurasi yang sama. Hasil `partial` disimpan tetapi dianalisis ulang pada pemanggilan berikutnya. Satu snapshot disimpan dalam satu transaksi; kegagalan tidak membatalkan snapshot sebelumnya. Belum ada pemetaan snapshot per versi dataset di DB.
+`--store` mengembalikan ID hasil, status, LOC total, dan `reused` per SHA. Hasil `complete`/`empty` dipakai ulang untuk repo, SHA, tool, versi, dan konfigurasi yang sama. Hasil `partial` disimpan tetapi dianalisis ulang pada pemanggilan berikutnya. Satu snapshot disimpan dalam satu transaksi; kegagalan tidak membatalkan snapshot sebelumnya.
+
+## Pilot dataset kode bulanan
+
+Setelah `migrate` menerapkan `014_dataset_snapshots.sql`, jalankan di host dengan Node.js dan akses ke PostgreSQL:
+
+```bash
+.venv/bin/python -m app.pipeline code-dataset --repo elysiajs/elysia \
+  --path data/repositories/elysia.git --ref refs/heads/main
+```
+
+Perintah ini memakai penyimpanan dan cache metrik yang sama, lalu membuat ID versi baru dan mengunci referensi bulan, SHA, serta hasil analisis untuk versi itu. `analytics.snapshot_code_features` menghitung LOC per file secara terpisah dari jumlah dan kompleksitas fungsi. Median dan P90 memakai `percentile_cont` (interpolasi linear). Tanpa fungsi, statistik kompleksitas `null`; snapshot kosong punya LOC dan jumlah fungsi nol. Hasil parsial atau snapshot tanpa SHA tidak diisi nol. Delta LOC hanya dihitung untuk dua bulan kalender berurutan dengan LOC tersedia.
+
+Ini pilot bagian kode, belum dataset penelitian lengkap. Churn, issue, PR, dan laporan bug belum digabung ke versi ini.
 
 ## Dokumentasi desain lokal
 
@@ -260,4 +273,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Elysia adalah satu-satunya repo uji selama pembangunan pipeline. Churn dan metrik snapshot memakai scope `src/` yang sama; penyimpanan metrik dan cache sudah diuji di PostgreSQL terisolasi. Berikutnya: validasi agregasi dan dataset bulanan. Audit scope dan uji repo lain menunggu pipeline siap. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Elysia adalah satu-satunya repo uji selama pembangunan pipeline. Churn dan metrik snapshot memakai scope `src/` yang sama; penyimpanan metrik dan cache sudah diuji di PostgreSQL terisolasi. Pilot `code-dataset` sudah mengaitkan snapshot dengan metrik bulanan. Berikutnya: bekukan churn dan cakupan data GitHub di versi dataset. Audit scope dan uji repo lain menunggu pipeline siap. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
