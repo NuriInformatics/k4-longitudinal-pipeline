@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 _SHA = re.compile(r"[0-9a-f]{40}")
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 _LOG_FORMAT = "%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce%x00%at%x00%ct%x00%B"
 _GIT_ENV = {
     "PATH": os.defpath,
@@ -102,6 +103,47 @@ def first_parent_numstat(
         *pathspecs,
         attr_source=sha,
     )
+
+
+# ls-tree does not support exclude/glob pathspec magic; diff from an empty tree does.
+def source_blobs(
+    git_dir: Path, sha: str, pathspecs: list[str]
+) -> list[tuple[str, str | None]]:
+    data = _git(
+        git_dir,
+        "diff-tree",
+        "-r",
+        "--no-commit-id",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        "--no-relative",
+        "--ignore-submodules=all",
+        "-z",
+        _EMPTY_TREE,
+        _sha(sha),
+        "--",
+        *pathspecs,
+    )
+    fields = data.split(b"\0")
+    if fields.pop() != b"" or len(fields) % 2:
+        raise GitHistoryError("Invalid Git tree diff framing")
+    blobs = []
+    for header, path in zip(fields[::2], fields[1::2], strict=True):
+        parts = header.split()
+        if len(parts) != 5 or parts[0] != b":000000" or parts[4] != b"A" or not path:
+            raise GitHistoryError("Invalid Git tree diff entry")
+        try:
+            regular = parts[1] in {b"100644", b"100755"}
+            oid = _sha(parts[3].decode("ascii")) if regular else None
+            blobs.append((path.decode(), oid))
+        except UnicodeError:
+            raise GitHistoryError("Invalid Git source entry encoding") from None
+    return blobs
+
+
+def read_blob(git_dir: Path, sha: str) -> bytes:
+    return _git(git_dir, "cat-file", "blob", _sha(sha))
 
 
 def git_version(git_dir: Path) -> str:

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from app.code_analysis.churn import measure_churn
 from app.code_analysis.git import GitHistoryError
+from app.code_analysis.metrics import MetricsError, measure_metrics
 from app.code_analysis.snapshots import plan_snapshots
 from app.config import load_environment, load_study
 from app.database.connection import migrate
@@ -70,7 +71,10 @@ def _build_parser() -> argparse.ArgumentParser:
     churn = commands.add_parser(
         "churn", help="Hitung churn TypeScript bulanan dari Git lokal"
     )
-    for command in (history, snapshots, churn):
+    metrics = commands.add_parser(
+        "metrics", help="Ukur LOC dan kompleksitas fungsi pada snapshot bulanan"
+    )
+    for command in (history, snapshots, churn, metrics):
         command.add_argument("--repo", required=True)
         command.add_argument("--path", required=True, type=Path)
         command.add_argument("--ref", required=True)
@@ -108,6 +112,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "churn":
             print_json(measure_churn(args.repo, args.path, args.ref))
             return 0
+        if args.command == "metrics":
+            print_json(measure_metrics(args.repo, args.path, args.ref))
+            return 0
         load_environment()
         if args.command == "migrate":
             result = {"applied": migrate()}
@@ -124,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         GitHubError,
         InjectedFailure,
         InvalidSelection,
+        MetricsError,
         MissingIssueBaseline,
         WorkerBusy,
     ) as error:

@@ -62,7 +62,7 @@ Worker memegang satu lock repositori dan satu dari dua slot global. Worker lain 
 
 Worker menyimpan akun pembuka issue dan menormalkan label dari respons issue terbaru. `issue-events` menyimpan `labeled`, `unlabeled`, `closed`, dan `reopened` secara terpisah, dengan ID event, waktu kejadian, aktor jika tersedia, dan referensi raw. Jalankan `migrate` sebelum memakai worker baru; `006_issue_events.sql` juga menambah kolom yang dibaca `status` dan `resume`.
 
-Cakupan pilot **bukan** data historis lengkap. `initial` dan `resume` lulus smoke test GitHub live dengan Hono. Baseline Elysia selesai, lalu incremental live selesai dengan respons kosong. Dua worker live bersamaan pada repo berbeda sudah terverifikasi lewat `pg_locks`. Upsert incremental live nonkosong terverifikasi pada n8n: 43 entri, 42 PR disaring, 1 issue terhubung ke raw incremental. Rollback dan pemulihan Link yang ditolak diuji dengan respons simulasi. Pagination GitHub bukan snapshot konsisten. Snapshot kode, metrik TypeScript, dataset bulanan, dan API baca hasil belum tersedia.
+Cakupan pilot **bukan** data historis lengkap. `initial` dan `resume` lulus smoke test GitHub live dengan Hono. Baseline Elysia selesai, lalu incremental live selesai dengan respons kosong. Dua worker live bersamaan pada repo berbeda sudah terverifikasi lewat `pg_locks`. Upsert incremental live nonkosong terverifikasi pada n8n: 43 entri, 42 PR disaring, 1 issue terhubung ke raw incremental. Rollback dan pemulihan Link yang ditolak diuji dengan respons simulasi. Pagination GitHub bukan snapshot konsisten. Snapshot dan metrik TypeScript tersedia sebagai pilot JSON lokal. Dataset bulanan dan API baca hasil belum tersedia.
 
 ## Menjalankan lokal
 
@@ -231,11 +231,20 @@ Untuk setiap bulan studi, worker memilih commit pertama saat menelusuri jalur fi
 
 Churn adalah jumlah baris ditambah dan dihapus. Setiap commit di jalur first-parent dibandingkan dengan parent pertamanya (commit root dengan tree kosong), lalu dikelompokkan menurut bulan UTC dari waktu committer. Ini bukan diff antar-snapshot atau hitungan perbaikan bug.
 
-Scope `.ts`/`.tsx` memakai filter kandidat di `config/analysis.toml`. Filter diterapkan sebelum deteksi rename 50%. Rename tanpa edit dalam scope tidak menambah churn; file yang masuk atau keluar scope dihitung sebagai penambahan atau penghapusan. Bulan dengan binary atau diff gagal berstatus `partial` dan churn `null`, bukan nol. JSON mencatat SHA tip, versi Git, dan hash konfigurasi. Tidak ada checkout, akses DB, atau request API.
+Churn dan metrik snapshot memakai pathspec Git yang sama dari `config/analysis.toml`. Scope Elysia versi 1 hanya mencakup `src/` setelah filter ekstensi dan pengecualian. Repo lain masih memakai filter umum, bukan scope produksi yang terverifikasi. Filter diterapkan sebelum deteksi rename 50%. Rename tanpa edit dalam scope tidak menambah churn; file yang masuk atau keluar scope dihitung sebagai penambahan atau penghapusan. Bulan dengan binary atau diff gagal berstatus `partial` dan churn `null`, bukan nol. JSON mencatat SHA tip, versi Git, versi scope, root, dan hash konfigurasi. Tidak ada checkout, akses DB, atau request API.
 
 ## Pilot metrik TypeScript
 
-[Analyzer pilot](tools/typescript-metrics/README.md) menghitung LOC dan kompleksitas fungsi dari teks TypeScript/TSX, tanpa menjalankan source. Audit lima snapshot Elysia menemukan bahwa filter churn awal masih menyertakan `example/` dan `build.ts`. Scope produksi belum ditetapkan lintas repo dan runner metrik belum terhubung ke snapshot atau DB.
+Siapkan Node.js dan [tool TypeScript yang dipin](tools/typescript-metrics/README.md), lalu jalankan:
+
+```bash
+.venv/bin/python -m app.pipeline metrics --repo elysiajs/elysia \
+  --path data/repositories/elysia.git --ref refs/heads/main
+```
+
+Runner membaca blob Git lokal tanpa checkout atau menjalankan source. `snapshots` memetakan bulan ke SHA; `snapshot_metrics` menyimpan LOC per file dan kompleksitas per fungsi sekali per SHA dalam satu pemanggilan. Untuk membandingkan dengan churn, pakai SHA tip yang sama, serta cocokkan versi dan hash konfigurasi scope.
+
+`no_eligible_commit` berarti tidak ada SHA. `empty` berarti tidak ada file dalam scope; file valid bisa ber-LOC nol. Parse gagal, blob tidak terbaca, dan source yang tidak didukung menghasilkan `partial` dengan LOC total `null`. Symlink tidak diikuti; blob non-UTF-8 atau berisi byte NUL tidak diparse. Kegagalan tool menghentikan perintah. Hasil hanya berupa JSON, tanpa penyimpanan DB atau cache lintas pemanggilan.
 
 ## Dokumentasi desain lokal
 
@@ -247,4 +256,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Impor riwayat Git, snapshot bulanan, dan pilot churn Elysia sudah tersedia. Berikutnya: audit filter source dan pilih tool metrik TypeScript di M5. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Pilot churn dan metrik snapshot Elysia kini memakai scope `src/` yang sama. Berikutnya: audit scope repo lain, simpan hasil ke DB, dan validasi agregasi metrik. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

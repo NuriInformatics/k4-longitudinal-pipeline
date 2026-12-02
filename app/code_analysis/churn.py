@@ -1,12 +1,11 @@
-import hashlib
-import tomllib
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
 from app.code_analysis import git
-from app.code_analysis.snapshots import select_month_ends
-from app.config import ROOT, load_study
+from app.code_analysis.snapshots import open_study_revision, select_month_ends
+from app.code_analysis.source_scope import load_source_scope
+from app.config import load_study
 
 
 @dataclass
@@ -37,12 +36,8 @@ class Churn:
 
 def measure_churn(repository: str, path: Path, ref: str) -> dict:
     study = load_study()
-    if repository not in study.repositories:
-        raise git.GitHistoryError("Repository is not configured in the study")
-    git_dir = git.open_repository(path, repository)
-    tip = git.resolve_tip(git_dir, ref)
-    config = (ROOT / "config" / "analysis.toml").read_bytes()
-    pathspecs = source_pathspecs(tomllib.loads(config.decode()))
+    git_dir, tip = open_study_revision(study, repository, path, ref)
+    pathspecs, scope = load_source_scope(repository)
     history = git.first_parent_dates(git_dir, tip)
     months = _monthly_churn(
         git_dir, history, study.start, study.end_exclusive, pathspecs
@@ -52,21 +47,9 @@ def measure_churn(repository: str, path: Path, ref: str) -> dict:
         "ref": ref,
         "tip_sha": tip,
         "git_version": git.git_version(git_dir),
-        "analysis_config_sha256": hashlib.sha256(config).hexdigest(),
+        **scope,
         "months": months,
     }
-
-
-# Filter before rename detection so entering/leaving scope counts as an addition/deletion.
-def source_pathspecs(config: dict) -> list[str]:
-    includes = [f":(glob)**/*{ext}" for ext in config["include_extensions"]]
-    if not includes:
-        raise ValueError("At least one source extension is required")
-    directories = [
-        f":(exclude,glob)**/{name}/**" for name in config["exclude_directories"]
-    ]
-    files = [f":(exclude,glob)**/{pattern}" for pattern in config["exclude_patterns"]]
-    return includes + directories + files
 
 
 def _monthly_churn(

@@ -1,7 +1,7 @@
-# Filter kandidat untuk pilot churn; tool static analysis belum dipilih.
-language = "TypeScript"
-tool_status = "pending_pilot"
+source_scope_version = 1
 include_extensions = [".ts", ".tsx"]
 exclude_directories = ["node_modules", "vendor", "dist", "build", "coverage", "__tests__", "tests", "test"]
 exclude_patterns = ["*.d.ts", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx"]
-# File hasil generasi di luar pola ini memerlukan aturan khusus per repositori.
+
+[source_roots]
+"elysiajs/elysia" = ["src"]

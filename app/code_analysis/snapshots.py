@@ -2,22 +2,32 @@ from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 from app.code_analysis import git
-from app.config import load_study
+from app.config import Study, load_study
 
 
 def plan_snapshots(repository: str, path: Path, ref: str) -> dict:
     study = load_study()
-    if repository not in study.repositories:
-        raise git.GitHistoryError("Repository is not configured in the study")
-    git_dir = git.open_repository(path, repository)
-    tip = git.resolve_tip(git_dir, ref)
-    history = git.first_parent_dates(git_dir, tip)
+    git_dir, tip = open_study_revision(study, repository, path, ref)
     return {
         "repository": repository,
         "ref": ref,
         "tip_sha": tip,
-        "snapshots": select_month_ends(history, study.start, study.end_exclusive),
+        "snapshots": monthly_snapshots(study, git_dir, tip),
     }
+
+
+def open_study_revision(
+    study: Study, repository: str, path: Path, ref: str
+) -> tuple[Path, str]:
+    if repository not in study.repositories:
+        raise git.GitHistoryError("Repository is not configured in the study")
+    git_dir = git.open_repository(path, repository)
+    return git_dir, git.resolve_tip(git_dir, ref)
+
+
+def monthly_snapshots(study: Study, git_dir: Path, tip: str) -> list[dict]:
+    history = git.first_parent_dates(git_dir, tip)
+    return select_month_ends(history, study.start, study.end_exclusive)
 
 
 def select_month_ends(
