@@ -151,6 +151,22 @@ def git_version(git_dir: Path) -> str:
 
 
 def read_commits(git_dir: Path, tip: str, start: datetime, end: datetime) -> list[dict]:
+    return _read_commits(git_dir, tip, period=(start, end))
+
+
+def read_commit(git_dir: Path, sha: str) -> dict:
+    records = _read_commits(git_dir, sha, "-1")
+    if len(records) != 1 or records[0]["sha"] != sha:
+        raise GitHistoryError("Git returned a different commit")
+    return records[0]
+
+
+def _read_commits(
+    git_dir: Path,
+    tip: str,
+    *options: str,
+    period: tuple[datetime, datetime] | None = None,
+) -> list[dict]:
     data = _git(
         git_dir,
         "log",
@@ -163,6 +179,7 @@ def read_commits(git_dir: Path, tip: str, start: datetime, end: datetime) -> lis
         "--encoding=UTF-8",
         "-z",
         f"--format={_LOG_FORMAT}",
+        *options,
         _sha(tip),
         "--",
     )
@@ -174,7 +191,7 @@ def read_commits(git_dir: Path, tip: str, start: datetime, end: datetime) -> lis
         for index in range(0, len(fields), 9):
             row = fields[index : index + 9]
             committed_at = datetime.fromtimestamp(int(row[7]), UTC)
-            if start <= committed_at < end:
+            if period is None or period[0] <= committed_at < period[1]:
                 records.append(_commit(row, committed_at))
         return records
     except (OverflowError, OSError, ValueError) as error:

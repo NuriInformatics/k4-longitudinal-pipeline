@@ -20,6 +20,7 @@ from app.pipeline.runs import (
     create_run,
     status,
 )
+from app.pipeline.snapshot_metrics import store_metrics
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -74,6 +75,9 @@ def _build_parser() -> argparse.ArgumentParser:
     metrics = commands.add_parser(
         "metrics", help="Ukur LOC dan kompleksitas fungsi pada snapshot bulanan"
     )
+    metrics.add_argument(
+        "--store", action="store_true", help="Simpan hasil ke PostgreSQL"
+    )
     for command in (history, snapshots, churn, metrics):
         command.add_argument("--repo", required=True)
         command.add_argument("--path", required=True, type=Path)
@@ -113,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
             print_json(measure_churn(args.repo, args.path, args.ref))
             return 0
         if args.command == "metrics":
-            print_json(measure_metrics(args.repo, args.path, args.ref))
+            print_json(_metrics(args))
             return 0
         load_environment()
         if args.command == "migrate":
@@ -142,6 +146,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print_json(result)
     return 0
+
+
+def _metrics(args: argparse.Namespace) -> dict:
+    if args.store:
+        load_environment()
+        return store_metrics(args.repo, args.path, args.ref)
+    return measure_metrics(args.repo, args.path, args.ref)
 
 
 def _run_id(args: argparse.Namespace) -> str | UUID:

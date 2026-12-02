@@ -47,10 +47,7 @@ def insert_scan_commits(
 ) -> None:
     identities = {}
     for commit in commits:
-        for identity in (commit["author"], commit["committer"]):
-            if identity not in identities:
-                identities[identity] = _identity_id(db, identity)
-        commit_id = _insert_commit(db, repository_id, commit, identities, observed_at)
+        commit_id = _store_commit(db, repository_id, commit, identities, observed_at)
         db.execute(
             """
             INSERT INTO operational.git_history_scan_commits (scan_id, repository_id, commit_id)
@@ -58,6 +55,33 @@ def insert_scan_commits(
             """,
             (scan_id, repository_id, commit_id),
         )
+
+
+def find_commit_id(db: Connection[DictRow], repository_id: int, sha: str) -> int | None:
+    row = db.execute(
+        "SELECT id FROM operational.commits WHERE repository_id = %s AND sha = %s",
+        (repository_id, sha),
+    ).fetchone()
+    return None if row is None else row["id"]
+
+
+def store_commit(
+    db: Connection[DictRow], repository_id: int, commit: dict, observed_at: datetime
+) -> int:
+    return _store_commit(db, repository_id, commit, {}, observed_at)
+
+
+def _store_commit(
+    db: Connection[DictRow],
+    repository_id: int,
+    commit: dict,
+    identities: dict,
+    observed_at: datetime,
+) -> int:
+    for identity in (commit["author"], commit["committer"]):
+        if identity not in identities:
+            identities[identity] = _identity_id(db, identity)
+    return _insert_commit(db, repository_id, commit, identities, observed_at)
 
 
 def _identity_id(db: Connection[DictRow], identity: tuple[str, str]) -> int | None:
@@ -106,10 +130,7 @@ def _insert_commit(
         ),
     ).fetchone()
     if row is None:
-        return db.execute(
-            "SELECT id FROM operational.commits WHERE repository_id = %s AND sha = %s",
-            (repository_id, commit["sha"]),
-        ).fetchone()["id"]
+        return find_commit_id(db, repository_id, commit["sha"])
 
     with db.cursor() as cursor:
         cursor.executemany(

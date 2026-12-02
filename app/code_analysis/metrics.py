@@ -17,33 +17,47 @@ class MetricsError(ValueError):
 
 
 def measure_metrics(repository: str, path: Path, ref: str) -> dict:
+    git_dir, pathspecs, plan = prepare_metrics(repository, path, ref)
+    plan["snapshot_metrics"] = {
+        sha: measure_snapshot(git_dir, sha, pathspecs, plan["tool_version"])
+        for sha in snapshot_shas(plan["snapshots"])
+    }
+    return plan
+
+
+def prepare_metrics(
+    repository: str, path: Path, ref: str
+) -> tuple[Path, list[str], dict]:
     study = load_study()
     git_dir, tip = open_study_revision(study, repository, path, ref)
     pathspecs, scope = load_source_scope(repository)
-    snapshots = monthly_snapshots(study, git_dir, tip)
     version = json.loads(_ANALYZER.with_name("package.json").read_bytes())[
         "dependencies"
     ]["typescript"]
-    results = {}
-    for snapshot in snapshots:
-        sha = snapshot["commit_sha"]
-        if sha is not None and sha not in results:
-            results[sha] = _measure_snapshot(git_dir, sha, pathspecs, version)
-    return {
-        "repository": repository,
-        "ref": ref,
-        "tip_sha": tip,
-        "git_version": git.git_version(git_dir),
-        **scope,
-        "tool": "typescript",
-        "tool_version": version,
-        "analyzer_sha256": hashlib.sha256(_ANALYZER.read_bytes()).hexdigest(),
-        "snapshots": snapshots,
-        "snapshot_metrics": results,
-    }
+    return (
+        git_dir,
+        pathspecs,
+        {
+            "repository": repository,
+            "ref": ref,
+            "tip_sha": tip,
+            "git_version": git.git_version(git_dir),
+            **scope,
+            "tool": "typescript",
+            "tool_version": version,
+            "analyzer_sha256": hashlib.sha256(_ANALYZER.read_bytes()).hexdigest(),
+            "snapshots": monthly_snapshots(study, git_dir, tip),
+        },
+    )
 
 
-def _measure_snapshot(
+def snapshot_shas(snapshots: list[dict]) -> list[str]:
+    return list(
+        dict.fromkeys(row["commit_sha"] for row in snapshots if row["commit_sha"])
+    )
+
+
+def measure_snapshot(
     git_dir: Path, sha: str, pathspecs: list[str], version: str
 ) -> dict:
     inputs = []
