@@ -24,6 +24,23 @@ def optional_timestamp(value: object) -> datetime | None:
     return None if value is None else timestamp(value)
 
 
+def tag_name(value: object) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or value.endswith(".")
+        or ".." in value
+        or "@{" in value
+        or any(c in " ~^:?*[\\\\" or ord(c) < 32 or ord(c) == 127 for c in value)
+        or any(
+            not part or part.startswith(".") or part.endswith(".lock")
+            for part in value.split("/")
+        )
+    ):
+        raise ValueError("Unexpected GitHub tag name")
+    return value
+
+
 def commit_sha(value: object) -> str:
     if (
         not isinstance(value, str)

@@ -174,6 +174,18 @@ Lanjutkan dengan `resume --run-id RUN_ID`. Worker hanya membuat relasi dengan PR
 
 Tiap relasi menyimpan respons raw timeline dan respons raw PR yang dipakai. `matched_link_events` dan `unmatched_link_events` menghitung kandidat yang berhasil atau gagal dicocokkan, bukan jumlah relasi unik. Kandidat tanpa PR lokal atau dengan beberapa kecocokan tidak dipaksakan menjadi relasi. Setelah menambah data PR, mulai run baru untuk mencocokkan ulang. `unavailable` (HTTP 404/410) bukan hasil kosong. Referensi lintas repo dan closure tanpa `commit_id` tetap hanya di raw; tidak adanya relasi bukan berarti tidak pernah ada referensi atau penutupan.
 
+### Release dan tag
+
+Jalankan `migrate` untuk menerapkan `011_releases.sql`, lalu ambil satu halaman release:
+
+```bash
+podman compose run --rm worker releases --repo elysiajs/elysia --page-size 5 --max-pages 1
+```
+
+Lanjutkan dengan `resume --run-id RUN_ID`. Worker mencari `refs/tags/<tag>` secara persis dan mengikuti annotated tag hingga commit. Tag yang tidak tersedia (HTTP 404/410) atau menunjuk objek non-commit menghasilkan SHA `NULL` dengan status terpisah. `target_commitish` tidak dipakai sebagai pengganti. SHA mencerminkan tag saat lookup, bukan jaminan isi tag saat release dibuat.
+
+`--max-pages` hanya menghitung halaman daftar release. Tiap tag unik per halaman menambah satu lookup; annotated tag dapat menambah hingga delapan lookup objek. Pakai `--page-size` kecil untuk membatasi request. Metadata, retry, dan lookup tag tidak terhitung sebagai halaman. Respons lookup yang sudah tersimpan dipakai kembali saat `resume`.
+
 PostgreSQL tidak mengekspos port host. Volume database tetap dipertahankan. Skema atau tabel staging lama, jika ada, tidak dihapus dan tidak dipakai worker baru. Mengganti environment tidak mengganti password role pada volume yang sudah diinisialisasi.
 
 Untuk berhenti tanpa menghapus volume:
@@ -194,4 +206,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, dan referensi PR–issue sudah lulus uji live terbatas. Berikutnya: release dan resolusi commit tag. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Berikutnya: identitas dan riwayat commit Git. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

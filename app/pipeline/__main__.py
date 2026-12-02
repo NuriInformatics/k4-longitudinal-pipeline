@@ -35,7 +35,19 @@ def _build_parser() -> argparse.ArgumentParser:
     pulls = commands.add_parser("pull-requests", help="Ambil pull request repositori")
     reviews = commands.add_parser("reviews", help="Ambil review untuk PR yang dipilih")
     reviews.add_argument("--pull", type=int, action="append", required=True)
-    scans = (initial, incremental, issue_events, reconcile, pulls, reviews, links)
+    releases = commands.add_parser(
+        "releases", help="Ambil release dan cocokkan tag ke commit"
+    )
+    scans = (
+        initial,
+        incremental,
+        issue_events,
+        reconcile,
+        pulls,
+        reviews,
+        links,
+        releases,
+    )
     page_sizes = constants.ISSUE_PAGE_SIZES
     for command in scans:
         command.add_argument("--repo", required=True)

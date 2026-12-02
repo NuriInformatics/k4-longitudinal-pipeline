@@ -1,4 +1,5 @@
 import json
+from http import HTTPStatus
 
 from psycopg import Connection
 from psycopg.rows import DictRow
@@ -9,11 +10,14 @@ from app.database import pipeline as pipeline_repo
 from app.database import pull_request_issue_links as link_repo
 from app.database import pull_requests as pull_repo
 from app.database import raw as raw_repo
+from app.database import releases as release_repo
 from app.database import reviews as review_repo
 from app.database.connection import connect
 from app.ingestion.issue_events import parse_issue_events
 from app.ingestion.issue_timeline import parse_link_evidence
 from app.ingestion.pull_requests import parse_pull_requests
+from app.ingestion.release_tags import resolve_tags
+from app.ingestion.releases import parse_releases
 from app.ingestion.reviews import parse_reviews
 
 
@@ -43,10 +47,32 @@ def load_and_integrate(
     elif resource == "issue_timeline":
         records = parse_link_evidence(records, raw["repository"])
 
+    if resource == "releases":
+        _integrate_release_page(raw, parse_releases(records), following)
+        return
     with connect() as db:
         _integrate_records(db, raw, resource, records, issue_id, pull_request_id)
-        raw_repo.set_processing_status(db, raw["id"], "processed")
-        pipeline_repo.advance_checkpoint(db, raw["task_id"], raw["id"], following)
+        _finish_page(db, raw, following)
+
+
+def _integrate_release_page(
+    raw: dict, releases: list[dict], following: str | None
+) -> None:
+    resolutions, lookups = resolve_tags(raw, releases)
+    records = [release | resolutions[release["tag_name"]] for release in releases]
+    with connect() as db:
+        release_repo.upsert_releases(db, records, raw)
+        for lookup in lookups:
+            status = (
+                "processed" if lookup["http_status"] == HTTPStatus.OK else "http_error"
+            )
+            raw_repo.set_processing_status(db, lookup["id"], status)
+        _finish_page(db, raw, following)
+
+
+def _finish_page(db: Connection[DictRow], raw: dict, following: str | None) -> None:
+    raw_repo.set_processing_status(db, raw["id"], "processed")
+    pipeline_repo.advance_checkpoint(db, raw["task_id"], raw["id"], following)
 
 
 def _integrate_records(

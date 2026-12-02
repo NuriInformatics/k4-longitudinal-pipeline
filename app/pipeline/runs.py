@@ -97,8 +97,8 @@ def _plan_tasks(
         _require_issue_baseline(db, study_id, repository)
     if mode == "issue-events":
         return [("issue_events", None)]
-    if mode == "pull-requests":
-        return [("repository", None), ("pull_requests", None)]
+    if mode in {"pull-requests", "releases"}:
+        return [("repository", None), (mode.replace("-", "_"), None)]
     if mode in {"reconcile-issue-events", "link-pr-issues"}:
         configuration["coverage"] = "selected_issues"
         numbers = _valid_numbers(issue_numbers)

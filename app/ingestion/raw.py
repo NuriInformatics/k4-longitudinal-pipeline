@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from hashlib import sha256
 from http import HTTPStatus
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from app.database import raw as raw_repo
 from app.database.connection import connect
@@ -24,6 +24,7 @@ def save_response(
     response,
     *,
     pending: bool = False,
+    parent_response_id: str | UUID | None = None,
 ) -> str:
     response_id = str(uuid4())
     status_code = response.status_code
@@ -42,6 +43,7 @@ def save_response(
             {
                 "id": response_id,
                 "task_id": task_id,
+                "parent_response_id": parent_response_id,
                 "repository": repository,
                 "endpoint": endpoint,
                 "request_params": params,

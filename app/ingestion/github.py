@@ -1,21 +1,25 @@
 import os
-import random
 import time
 from http import HTTPStatus
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import requests
 from requests.utils import parse_header_links
 
 from app.helpers import constants, env
+from app.ingestion import github_fields
+from app.ingestion.github_retry import GitHubError, backoff, response_retry_delay
 from app.ingestion.raw import save_response
 
+_MAX_ATTEMPTS = 4
+_MAX_WAIT_SECONDS = 3700
 _PAGINATION_PARAMS = {"page", "after", "before"}
 _RESOURCE_PATHS = {
     "repository": "",
     "issues": "/issues",
     "issue_events": "/issues/events",
     "pull_requests": "/pulls",
+    "releases": "/releases",
 }
 _RESOURCE_QUERY_KEYS = {
     "repository": set(),
@@ -24,12 +28,8 @@ _RESOURCE_QUERY_KEYS = {
     "issue_timeline": {"per_page"},
     "pull_requests": {"per_page", "state", "sort", "direction"},
     "reviews": {"per_page"},
+    "releases": {"per_page"},
 }
-
-
-# The CLI displays this error text directly; keep credentials out of it.
-class GitHubError(RuntimeError):
-    pass
 
 
 def _resource_path(resource: str, parent_number: int | None) -> str:
@@ -50,6 +50,16 @@ def resource_url(
     repository: str, resource: str, *, parent_number: int | None = None
 ) -> str:
     return f"{constants.GITHUB_API_URL}/repos/{repository}{_resource_path(resource, parent_number)}"
+
+
+def tag_reference_url(repository: str, tag: str) -> str:
+    github_fields.tag_name(tag)
+    return f"{resource_url(repository, 'repository')}/git/ref/tags/{quote(tag)}"
+
+
+def tag_object_url(repository: str, sha: str) -> str:
+    github_fields.commit_sha(sha)
+    return f"{resource_url(repository, 'repository')}/git/tags/{sha.lower()}"
 
 
 def _validated_query(
@@ -87,7 +97,7 @@ def resource_filters(
 ) -> dict[str, str | int]:
     if resource == "repository":
         return {}
-    if resource in {"issue_events", "issue_timeline", "reviews"}:
+    if resource in {"issue_events", "issue_timeline", "reviews", "releases"}:
         return {"per_page": page_size}
 
     filters: dict[str, str | int] = {
@@ -140,14 +150,58 @@ def fetch(
     resource: str = "issues",
     repository_id: int | None = None,
     parent_number: int | None = None,
-    max_attempts: int = 4,
-    max_wait: int = 3700,
+    max_attempts: int = _MAX_ATTEMPTS,
+    max_wait: int = _MAX_WAIT_SECONDS,
     cooldown=None,
+):
+    _validated_query(endpoint, repository, repository_id, resource, parent_number)
+    return _fetch(
+        task_id,
+        repository,
+        endpoint,
+        params,
+        max_attempts,
+        max_wait,
+        cooldown,
+        scoped=parent_number is not None,
+    )
+
+
+def fetch_tag(page: dict, ref: str, *, annotated: bool, cooldown):
+    repository = page["repository"]
+    endpoint = (
+        tag_object_url(repository, ref)
+        if annotated
+        else tag_reference_url(repository, ref)
+    )
+    return _fetch(
+        page["task_id"],
+        repository,
+        endpoint,
+        {},
+        _MAX_ATTEMPTS,
+        _MAX_WAIT_SECONDS,
+        cooldown,
+        scoped=True,
+        parent_response_id=page["id"],
+    )
+
+
+def _fetch(
+    task_id,
+    repository,
+    endpoint,
+    params,
+    max_attempts,
+    max_wait,
+    cooldown,
+    *,
+    scoped,
+    parent_response_id=None,
 ):
     token = os.environ.get(env.GITHUB_TOKEN)
     if not token:
         raise GitHubError(f"{env.GITHUB_TOKEN} is not configured")
-    _validated_query(endpoint, repository, repository_id, resource, parent_number)
     if cooldown is not None and not cooldown.wait(max_wait):
         raise GitHubError("Shared rate-limit cooldown exceeds the safety bound")
 
@@ -163,20 +217,26 @@ def fetch(
                     raise GitHubError(
                         "GitHub network request failed after bounded retries"
                     ) from None
-                time.sleep(_backoff(attempt))
+                time.sleep(backoff(attempt))
                 continue
 
-            unavailable = parent_number is not None and response.status_code in {
+            unavailable = scoped and response.status_code in {
                 HTTPStatus.NOT_FOUND,
                 HTTPStatus.GONE,
             }
             response_id = save_response(
-                task_id, repository, endpoint, params, response, pending=unavailable
+                task_id,
+                repository,
+                endpoint,
+                params,
+                response,
+                pending=unavailable,
+                parent_response_id=parent_response_id,
             )
             if response.status_code == HTTPStatus.OK or unavailable:
                 return response_id, response
 
-            delay = _response_retry_delay(
+            delay = response_retry_delay(
                 response, attempt, max_attempts, max_wait, cooldown
             )
             time.sleep(delay)
@@ -194,55 +254,3 @@ def _configure_session(session: requests.Session, token: str) -> None:
             "User-Agent": "longitudinal-data-client",
         }
     )
-
-
-def _backoff(attempt: int) -> float:
-    return 2**attempt + random.random()
-
-
-def _response_retry_delay(
-    response: requests.Response,
-    attempt: int,
-    max_attempts: int,
-    max_wait: int,
-    cooldown=None,
-) -> float:
-    status_code = response.status_code
-    limited = _is_rate_limited(response)
-    retryable = limited or status_code in {
-        HTTPStatus.INTERNAL_SERVER_ERROR,
-        HTTPStatus.BAD_GATEWAY,
-        HTTPStatus.SERVICE_UNAVAILABLE,
-        HTTPStatus.GATEWAY_TIMEOUT,
-    }
-    if not retryable or attempt + 1 == max_attempts:
-        raise GitHubError(f"GitHub HTTP {status_code}; raw response recorded")
-
-    delay = _backoff(attempt)
-    if limited:
-        delay = _rate_limit_delay(response, delay)
-        if delay > max_wait:
-            raise GitHubError("Rate-limit wait exceeds configured safety bound")
-        if cooldown is not None:
-            cooldown.extend(delay)
-    return max(0, delay)
-
-
-def _is_rate_limited(response: requests.Response) -> bool:
-    return response.status_code == HTTPStatus.TOO_MANY_REQUESTS or (
-        response.status_code == HTTPStatus.FORBIDDEN
-        and (
-            response.headers.get("X-RateLimit-Remaining") == "0"
-            or "Retry-After" in response.headers
-            or "rate limit" in response.text.lower()
-        )
-    )
-
-
-def _rate_limit_delay(response: requests.Response, delay: float) -> float:
-    try:
-        retry_after = float(response.headers.get("Retry-After", "0"))
-        reset_at = float(response.headers.get("X-RateLimit-Reset", "0"))
-    except ValueError:
-        return max(delay, 60)
-    return max(delay, retry_after, reset_at - time.time() + 1)
