@@ -28,26 +28,26 @@ def insert_churn(
         )
 
 
-def issue_input_manifest(
-    db: Connection[DictRow], study_id: UUID, repository: str
+def input_manifest(
+    db: Connection[DictRow], study_id: UUID, repository: str, resource: str
 ) -> dict:
     runs = db.execute(
         """
-        SELECT run.id, run.status, task.status AS issue_task_status,
+        SELECT run.id, run.status, task.status AS task_status,
                count(raw.id) AS processed_pages
         FROM pipeline.runs AS run
         JOIN pipeline.tasks AS task ON task.run_id = run.id
         JOIN raw.api_responses AS raw ON raw.task_id = task.id
             AND raw.repository = task.repository AND raw.processing_status = 'processed'
-        WHERE run.study_id = %s AND task.repository = %s AND task.resource = 'issues'
+        WHERE run.study_id = %s AND task.repository = %s AND task.resource = %s
         GROUP BY run.id, task.status
-        ORDER BY run.started_at, run.id
+        ORDER BY run.started_at, run.id, task.status
         """,
-        (study_id, repository),
+        (study_id, repository, resource),
     ).fetchall()
     return {
         "coverage": "unverified" if runs else "unavailable",
-        "coverage_basis": "processed-issue-pages-not-monthly-coverage",
+        "coverage_basis": "processed-resource-pages-not-monthly-coverage",
         "runs_with_processed_pages": [row | {"id": str(row["id"])} for row in runs],
     }
 
@@ -93,7 +93,7 @@ def freeze_issue_inputs(
 def read_months(db: Connection[DictRow], version_id: UUID) -> list[dict]:
     return db.execute(
         """
-        SELECT * FROM analytics.pilot_month_features
+        SELECT * FROM analytics.repository_month_features
         WHERE dataset_version_id = %s
         ORDER BY repository_id, month
         """,

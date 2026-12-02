@@ -8,23 +8,24 @@ from psycopg.rows import DictRow
 
 from app.code_analysis import git, metrics
 from app.code_analysis.churn import monthly_churn
-from app.config import Study, load_study
-from app.database import dataset_months as months_repo
-from app.database import dataset_snapshots as dataset_repo
+from app.config import load_study
 from app.database import git_history as history_repo
 from app.database import operational
 from app.database import pipeline as pipeline_repo
 from app.database import snapshot_metrics as metrics_repo
 from app.database.connection import connect
+from app.pipeline.issue_audit import IssueAudit
+from app.pipeline.monthly_dataset import build_version
 from app.pipeline.runner import WorkerBusy
-from app.pipeline.studies import store_study
-
-_TRANSFORM_VERSION = "pilot-month-v2"
-_SELECTION_RULE = "first-parent-before-next-month-utc-v1"
 
 
 def store_metrics(
-    repository: str, path: Path, ref: str, *, versioned: bool = False
+    repository: str,
+    path: Path,
+    ref: str,
+    *,
+    versioned: bool = False,
+    audit: IssueAudit | None = None,
 ) -> dict:
     study = load_study()
     git_dir, pathspecs, plan = metrics.prepare_metrics(study, repository, path, ref)
@@ -47,62 +48,8 @@ def store_metrics(
             churn = monthly_churn(
                 git_dir, history, study.start, study.end_exclusive, pathspecs
             )
-            result.update(_build_version(db, study, repository_id, result, churn))
+            result.update(build_version(db, study, repository_id, result, churn, audit))
     return result
-
-
-def _build_version(
-    db: Connection[DictRow],
-    study: Study,
-    repository_id: int,
-    plan: dict,
-    churn: list[dict],
-) -> dict:
-    manifest = {
-        key: plan[key]
-        for key in (
-            "repository",
-            "ref",
-            "tip_sha",
-            "config_hash",
-            "analysis_config_sha256",
-            "git_version",
-            "source_scope_version",
-            "source_roots",
-        )
-    }
-    manifest["churn_rule"] = "first-parent-numstat-v1"
-    repository = plan["repository"]
-    bug_label = "bug" if repository.lower() == "elysiajs/elysia" else None
-    with db.transaction():
-        study_id = store_study(db, study)
-        issue_input = months_repo.issue_input_manifest(db, study_id, repository)
-        if bug_label is not None:
-            issue_input["bug_label_rule"] = {
-                "version": 1,
-                "name": bug_label,
-                "basis": "exact-name-in-frozen-issue-observation",
-            }
-        manifest["issue_input"] = issue_input
-        version_id = dataset_repo.insert_version(
-            db, study_id, _TRANSFORM_VERSION, manifest
-        )
-        dataset_repo.insert_snapshots(
-            db,
-            version_id,
-            repository_id,
-            _SELECTION_RULE,
-            plan["snapshots"],
-            plan["snapshot_metrics"],
-        )
-        months_repo.insert_churn(db, version_id, repository_id, churn)
-        months_repo.freeze_issue_inputs(db, version_id, study_id, repository, bug_label)
-        features = months_repo.read_months(db, version_id)
-    return {
-        "dataset_version_id": version_id,
-        "input_manifest": manifest,
-        "code_features": features,
-    }
 
 
 def _configuration(plan: dict, pathspecs: list[str]) -> dict:

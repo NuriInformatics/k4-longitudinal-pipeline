@@ -1,0 +1,115 @@
+from uuid import UUID
+
+from psycopg import Connection
+from psycopg.rows import DictRow
+
+from app.config import Study
+from app.database import dataset_activity as activity_repo
+from app.database import dataset_months as months_repo
+from app.database import dataset_snapshots as snapshots_repo
+from app.database import git_history as history_repo
+from app.pipeline.issue_audit import IssueAudit, IssueAuditError, verify_issue_audit
+from app.pipeline.studies import store_study
+
+_TRANSFORM_VERSION = "pilot-month-v3"
+_SELECTION_RULE = "first-parent-before-next-month-utc-v1"
+
+
+def build_version(
+    db: Connection[DictRow],
+    study: Study,
+    repository_id: int,
+    plan: dict,
+    churn: list[dict],
+    audit: IssueAudit | None,
+) -> dict:
+    repository = plan["repository"]
+    bug_label = "bug" if repository.lower() == "elysiajs/elysia" else None
+    with db.transaction():
+        activity_repo.lock_feature_build(db)
+        study_id = store_study(db, study)
+        scan = history_repo.find_scan(
+            db, study_id, repository_id, plan["ref"], plan["tip_sha"]
+        )
+        scan_id = None if scan is None else scan["id"]
+        manifest = _manifest(db, study_id, plan, bug_label, scan_id)
+        version_id = snapshots_repo.insert_version(
+            db, study_id, _TRANSFORM_VERSION, manifest, scan_id
+        )
+        _freeze_inputs(db, version_id, study_id, repository_id, plan, churn, bug_label)
+        if audit is not None:
+            _store_audit(db, version_id, repository_id, plan, manifest, audit)
+        activity_repo.refresh_features(db)
+        features = months_repo.read_months(db, version_id)
+        pairs = activity_repo.read_pairs(db, version_id)
+    return {
+        "dataset_version_id": version_id,
+        "input_manifest": manifest,
+        "code_features": features,
+        "churn_bug_pairs": pairs,
+    }
+
+
+def _freeze_inputs(db, version_id, study_id, repository_id, plan, churn, bug_label):
+    repository = plan["repository"]
+    snapshots_repo.insert_snapshots(
+        db,
+        version_id,
+        repository_id,
+        _SELECTION_RULE,
+        plan["snapshots"],
+        plan["snapshot_metrics"],
+    )
+    months_repo.insert_churn(db, version_id, repository_id, churn)
+    months_repo.freeze_issue_inputs(db, version_id, study_id, repository, bug_label)
+    activity_repo.freeze_issue_closes(db, version_id, study_id, repository)
+    activity_repo.freeze_pulls(db, version_id, study_id, repository_id, repository)
+
+
+def _manifest(db, study_id, plan, bug_label, scan_id):
+    manifest = {
+        key: plan[key]
+        for key in (
+            "repository",
+            "ref",
+            "tip_sha",
+            "config_hash",
+            "analysis_config_sha256",
+            "git_version",
+            "source_scope_version",
+            "source_roots",
+        )
+    }
+    manifest["churn_rule"] = "first-parent-numstat-v1"
+    manifest["git_scan_id"] = None if scan_id is None else str(scan_id)
+    for key, resource in (
+        ("issue_input", "issues"),
+        ("issue_event_input", "issue_events"),
+        ("pull_input", "pull_requests"),
+        ("review_input", "reviews"),
+    ):
+        manifest[key] = months_repo.input_manifest(
+            db, study_id, plan["repository"], resource
+        )
+    if bug_label is not None:
+        manifest["issue_input"]["bug_label_rule"] = {
+            "version": 1,
+            "name": bug_label,
+            "basis": "exact-name-in-frozen-issue-observation",
+        }
+    return manifest
+
+
+def _store_audit(db, version_id: UUID, repository_id: int, plan, manifest, audit):
+    month = audit.month.isoformat()
+    if audit.repository != plan["repository"] or month not in {
+        row["month"] for row in plan["snapshots"]
+    }:
+        raise IssueAuditError(
+            "Issue audit is outside the selected repository or calendar"
+        )
+    observed = activity_repo.issue_response_ids(db, version_id, month)
+    verify_issue_audit(audit, observed, manifest["issue_input"]["coverage"])
+    activity_repo.insert_audit(
+        db, version_id, repository_id, audit.model_dump(mode="json")
+    )

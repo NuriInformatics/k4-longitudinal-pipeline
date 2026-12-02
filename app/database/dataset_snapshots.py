@@ -6,15 +6,21 @@ from psycopg.types.json import Jsonb
 
 
 def insert_version(
-    db: Connection[DictRow], study_id: UUID, transform_version: str, manifest: dict
+    db: Connection[DictRow],
+    study_id: UUID,
+    transform_version: str,
+    manifest: dict,
+    git_scan_id: UUID | None,
 ) -> UUID:
     version_id = uuid4()
     db.execute(
         """
-        INSERT INTO analytics.dataset_versions (id, study_id, transform_version, input_manifest)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO analytics.dataset_versions (
+            id, study_id, transform_version, input_manifest, git_scan_id
+        )
+        VALUES (%s, %s, %s, %s, %s)
         """,
-        (version_id, study_id, transform_version, Jsonb(manifest)),
+        (version_id, study_id, transform_version, Jsonb(manifest), git_scan_id),
     )
     return version_id
 
