@@ -1,1 +1,141 @@
-"""Rencana: riwayat Git dan workspace terisolasi; belum diimplementasikan."""
+import os
+import re
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+
+_SHA = re.compile(r"[0-9a-f]{40}")
+_LOG_FORMAT = "%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce%x00%at%x00%ct%x00%B"
+_GIT_ENV = {
+    "PATH": os.defpath,
+    "LC_ALL": "C",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_GRAFT_FILE": os.devnull,
+}
+
+
+class GitHistoryError(ValueError):
+    pass
+
+
+def open_repository(path: Path, repository: str) -> Path:
+    root = path.resolve()
+    git_dir = root / ".git" if (root / ".git").is_dir() else root
+    if not (git_dir / "HEAD").is_file() or not (git_dir / "objects").is_dir():
+        raise GitHistoryError("Use a local Git clone or bare repository")
+    if _git(git_dir, "rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise GitHistoryError("Shallow Git history is not supported")
+    _require_origin(git_dir, repository)
+    return git_dir
+
+
+def _require_origin(git_dir: Path, repository: str) -> None:
+    urls = _git(
+        git_dir, "config", "--local", "--no-includes", "--get-all", "remote.origin.url"
+    )
+    allowed = {
+        f"https://github.com/{repository}",
+        f"git@github.com:{repository}",
+        f"ssh://git@github.com/{repository}",
+    }
+    try:
+        origin = urls.decode().rstrip("\n").removesuffix(".git")
+    except UnicodeError:
+        raise GitHistoryError(
+            "Git origin does not match the selected study repository"
+        ) from None
+    if origin.lower() not in {url.lower() for url in allowed}:
+        raise GitHistoryError("Git origin does not match the selected study repository")
+
+
+def resolve_tip(git_dir: Path, ref: str) -> str:
+    if ref.startswith("refs/"):
+        _git(git_dir, "check-ref-format", ref)
+        ref_sha = (
+            _git(git_dir, "show-ref", "--verify", "--hash", "--", ref).decode().strip()
+        )
+    elif _SHA.fullmatch(ref):
+        ref_sha = ref
+    else:
+        raise GitHistoryError("Use a full Git ref (refs/heads/...) or a 40-digit SHA")
+    tip = _git(
+        git_dir, "rev-parse", "--verify", "--end-of-options", f"{ref_sha}^{{commit}}"
+    )
+    return _sha(tip.decode().strip())
+
+
+def read_commits(git_dir: Path, tip: str, start: datetime, end: datetime) -> list[dict]:
+    data = _git(
+        git_dir,
+        "log",
+        "--no-use-mailmap",
+        "--no-show-signature",
+        "--no-notes",
+        "--no-patch",
+        "--no-decorate",
+        "--no-color",
+        "--encoding=UTF-8",
+        "-z",
+        f"--format={_LOG_FORMAT}",
+        _sha(tip),
+        "--",
+    )
+    try:
+        fields = data.decode().split("\0")
+        if fields.pop() != "" or len(fields) % 9:
+            raise GitHistoryError("Unexpected Git history record framing")
+        records = []
+        for index in range(0, len(fields), 9):
+            row = fields[index : index + 9]
+            committed_at = datetime.fromtimestamp(int(row[7]), UTC)
+            if start <= committed_at < end:
+                records.append(_commit(row, committed_at))
+        return records
+    except (OverflowError, OSError, ValueError) as error:
+        if isinstance(error, GitHistoryError):
+            raise
+        raise GitHistoryError("Invalid Git commit metadata") from None
+
+
+def _commit(row: list[str], committed_at: datetime) -> dict:
+    return {
+        "sha": _sha(row[0]),
+        "parents": [_sha(parent) for parent in row[1].split()],
+        "author": (row[2], row[3]),
+        "committer": (row[4], row[5]),
+        "authored_at": datetime.fromtimestamp(int(row[6]), UTC),
+        "committed_at": committed_at,
+        "message": row[8],
+    }
+
+
+def _sha(value: str) -> str:
+    if not _SHA.fullmatch(value):
+        raise GitHistoryError("Expected a SHA-1 Git object ID")
+    return value
+
+
+# Never fetch missing objects or include Git stderr, which may contain private paths.
+def _git(git_dir: Path, command: str, *args: str) -> bytes:
+    try:
+        return subprocess.run(
+            [
+                "git",
+                "--no-replace-objects",
+                "--no-lazy-fetch",
+                f"--git-dir={git_dir}",
+                command,
+                *args,
+            ],
+            cwd="/",
+            env=_GIT_ENV,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=True,
+            timeout=120,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        raise GitHistoryError(
+            f"Git {command} failed for the local repository"
+        ) from None

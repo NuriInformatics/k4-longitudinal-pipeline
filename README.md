@@ -194,7 +194,22 @@ Untuk berhenti tanpa menghapus volume:
 podman compose down
 ```
 
-Worker memakai `PG*` untuk PostgreSQL melalui psycopg. Git/tool TypeScript, lock dependensi transitif, dan digest image belum ditambahkan. `*.egg-info` hanya metadata instalasi yang dapat dibuat ulang; folder itu diabaikan Git.
+Worker memakai `PG*` untuk PostgreSQL melalui psycopg. Image worker belum memasang Git atau tool TypeScript; jalankan impor Git dari host dengan akses ke DB. Lock dependensi transitif dan digest image belum ditambahkan. `*.egg-info` diabaikan Git.
+
+## Riwayat Git lokal
+
+Jalankan `migrate` untuk menerapkan `012_git_history.sql`. Metadata repo harus sudah tersimpan dari run GitHub, tetapi run itu tidak harus selesai. Arahkan `PG*` ke DB yang dapat diakses dari host. Dengan Git yang mendukung `--no-lazy-fetch` (diuji pada 2.56):
+
+```bash
+.venv/bin/python -m app.pipeline git-history --repo elysiajs/elysia \
+  --path data/repositories/elysia.git --ref refs/heads/main
+```
+
+`--path` menunjuk bare clone atau clone biasa non-shallow yang sudah ada, dengan `origin` sesuai repo studi. Sesuaikan `--ref` dengan ref lokal yang tersedia. Worker membaca objek lokal tanpa fetch, checkout, atau menjalankan kode sampel. Git history tidak membutuhkan token GitHub setelah metadata repo tersedia.
+
+Worker mencatat SHA tip dan semua commit yang dapat dijangkau dari tip dengan waktu **committer** dalam periode studi, termasuk commit dari cabang yang dimerge. Parent disimpan sesuai urutan asli, meski SHA parent tidak berada dalam periode. Ini bukan hitungan churn first-parent. Nama dan email Git disimpan lokal sebagai metadata identitas, tanpa menebak akun GitHub.
+
+Satu scan diintegrasikan dalam satu transaksi. Jika gagal, ulangi perintah; tidak ada checkpoint halaman. Scan dengan studi, repo, ref, dan tip yang sama dipakai ulang. Jika ref berpindah, scan baru tidak menimpa keanggotaan scan lama.
 
 ## Dokumentasi desain lokal
 
@@ -206,4 +221,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Berikutnya: identitas dan riwayat commit Git. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Impor riwayat Git sudah tersedia. Berikutnya: observasi kontributor API dan persiapan snapshot bulanan. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

@@ -1,5 +1,3 @@
-import hashlib
-import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -13,6 +11,7 @@ from app.database import pull_requests as pull_repo
 from app.database.connection import connect
 from app.helpers import constants
 from app.ingestion.github import resource_filters, resource_url
+from app.pipeline.studies import store_study
 
 
 class MissingIssueBaseline(ValueError):
@@ -60,10 +59,6 @@ def create_run(
             f"Page size must be between {page_sizes[0]} and {page_sizes[-1]}"
         )
 
-    definition = study.model_dump(mode="json")
-    fingerprint = hashlib.sha256(
-        json.dumps(definition, sort_keys=True).encode()
-    ).hexdigest()
     run_id = str(uuid4())
     configuration = {
         "repository": repository,
@@ -72,7 +67,7 @@ def create_run(
     }
 
     with connect() as db:
-        study_id = pipeline_repo.store_study(db, fingerprint, definition)
+        study_id = store_study(db, study)
         tasks = _plan_tasks(
             db, study_id, mode, configuration, issue_numbers, pull_numbers
         )

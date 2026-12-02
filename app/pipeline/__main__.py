@@ -1,12 +1,15 @@
 import argparse
 import sys
+from pathlib import Path
 from uuid import UUID
 
+from app.code_analysis.git import GitHistoryError
 from app.config import load_environment, load_study
 from app.database.connection import migrate
 from app.helpers import constants
 from app.helpers.output import print_error, print_json
 from app.ingestion.github import GitHubError
+from app.pipeline.git_history import ingest_history
 from app.pipeline.runner import InjectedFailure, WorkerBusy, execute
 from app.pipeline.runs import (
     InvalidSelection,
@@ -58,6 +61,12 @@ def _build_parser() -> argparse.ArgumentParser:
             choices=page_sizes,
             metavar=f"{page_sizes[0]}-{page_sizes[-1]}",
         )
+    history = commands.add_parser(
+        "git-history", help="Impor metadata commit dari clone lokal"
+    )
+    history.add_argument("--repo", required=True)
+    history.add_argument("--path", required=True, type=Path)
+    history.add_argument("--ref", required=True)
     resume = commands.add_parser("resume")
     status_command = commands.add_parser("status")
     for command in (resume, status_command):
@@ -91,11 +100,14 @@ def main(argv: list[str] | None = None) -> int:
             result = {"applied": migrate()}
         elif args.command == "status":
             result = status(args.run_id)
+        elif args.command == "git-history":
+            result = ingest_history(args.repo, args.path, args.ref)
         else:
             run_id = _run_id(args)
             print(f"Run ID: {run_id}", file=sys.stderr, flush=True)
             result = execute(run_id, args.max_pages, args.fail_after_raw)
     except (
+        GitHistoryError,
         GitHubError,
         InjectedFailure,
         InvalidSelection,
