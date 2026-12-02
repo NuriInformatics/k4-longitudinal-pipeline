@@ -90,7 +90,16 @@ npm --prefix tools/typescript-metrics ci --ignore-scripts --no-audit --no-fund
 .venv/bin/python -m app.pipeline code-dataset --repo elysiajs/elysia --path PATH --ref SHA
 ```
 
-Metadata repo harus sudah terintegrasi dengan `initial`. Ganti `PATH` dan `SHA` dengan clone dan tip lokal. `git-history` menyediakan hitungan commit dan author Git; keduanya `NULL` tanpa scan yang cocok. Untuk satu bulan yang sudah diaudit, tambahkan `--issue-audit AUDIT.json` saat membuat versi baru. Lihat [kontrak audit dan cakupan pilot](artefact/planning/steps/06-dataset-bulanan.md).
+Metadata repo harus sudah terintegrasi dengan `initial`. Ganti `PATH` dan `SHA` dengan clone dan tip lokal. `git-history` menyediakan hitungan commit dan author Git; keduanya `NULL` tanpa scan yang cocok.
+
+Untuk menempelkan beberapa audit pada versi yang sama, ulangi `--issue-audit` dengan satu file per bulan:
+
+```bash
+.venv/bin/python -m app.pipeline code-dataset --repo elysiajs/elysia --path PATH --ref SHA \
+  --issue-audit februari.json --issue-audit maret.json
+```
+
+Satu file tetap bisa dipakai. Bulan tanpa audit tetap `NULL`. Jika satu file tidak cocok dengan input beku, seluruh versi ditolak. Lihat [kontrak audit dan cakupan pilot](artefact/planning/steps/06-dataset-bulanan.md).
 
 ## Podman
 

@@ -28,18 +28,20 @@ class IssueAudit(BaseModel):
     classifications: dict[str, IssueClassification]
 
 
-def read_issue_audit(path: Path | None, repository: str) -> IssueAudit | None:
-    if path is None:
-        return None
-    if repository != "elysiajs/elysia":
+def read_issue_audits(paths: list[Path], repository: str) -> tuple[IssueAudit, ...]:
+    if paths and repository != "elysiajs/elysia":
         raise IssueAuditError("The issue coverage audit is limited to the Elysia pilot")
+    return tuple(_read_issue_audit(path, repository) for path in paths)
+
+
+def _read_issue_audit(path: Path, repository: str) -> IssueAudit:
     try:
         audit = IssueAudit.model_validate_json(path.read_bytes())
     except (OSError, ValidationError):
-        raise IssueAuditError("Invalid issue audit file") from None
+        raise IssueAuditError(f"Invalid issue audit file: {path.name}") from None
     if audit.repository != repository or audit.month.day != 1:
         raise IssueAuditError(
-            "Issue audit must match the repository and start of a month"
+            f"Issue audit {path.name} must match the repository and start of a month"
         )
     return audit
 
@@ -51,5 +53,5 @@ def verify_issue_audit(audit: IssueAudit, observed: dict, coverage: str) -> None
     }
     if coverage != "unverified" or reviewed != observed:
         raise IssueAuditError(
-            "Issue audit does not match the frozen issue IDs and raw responses"
+            f"Issue audit {audit.month} does not match the frozen issue IDs and raw responses"
         )

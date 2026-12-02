@@ -25,7 +25,7 @@ def store_metrics(
     ref: str,
     *,
     versioned: bool = False,
-    audit: IssueAudit | None = None,
+    audits: tuple[IssueAudit, ...] = (),
 ) -> dict:
     study = load_study()
     git_dir, pathspecs, plan = metrics.prepare_metrics(study, repository, path, ref)
@@ -48,7 +48,9 @@ def store_metrics(
             churn = monthly_churn(
                 git_dir, history, study.start, study.end_exclusive, pathspecs
             )
-            result.update(build_version(db, study, repository_id, result, churn, audit))
+            result.update(
+                build_version(db, study, repository_id, result, churn, audits)
+            )
     return result
 
 

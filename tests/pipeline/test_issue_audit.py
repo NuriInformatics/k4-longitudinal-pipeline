@@ -8,7 +8,7 @@ from app.database import dataset_activity, dataset_months
 from app.database.connection import connect
 from app.pipeline.__main__ import main
 from app.pipeline.git_history import ingest_history
-from app.pipeline.issue_audit import IssueAuditError, read_issue_audit
+from app.pipeline.issue_audit import IssueAuditError, read_issue_audits
 from app.pipeline.snapshot_metrics import store_metrics
 from tests.pipeline import dataset_support as fixture
 from tests.pipeline.support import prepare_test_database, requires_postgres
@@ -23,7 +23,7 @@ class IssueAuditTests(unittest.TestCase):
     def setUp(self):
         self.path = fixture.prepare_repository(self)
 
-    def test_cli_distinguishes_an_audited_count_from_null(self):
+    def test_cli_accepts_multiple_audited_months_in_one_version(self):
         issue = fixture.issue(10, "2023-03-01T00:00:00Z")
         fixture.ingest("initial", [issue])
         scan = ingest_history(fixture.REPOSITORY, self.path, fixture.REF)
@@ -35,9 +35,18 @@ class IssueAuditTests(unittest.TestCase):
         self.assertIsNone(before["churn_bug_pairs"][1]["churn_group"])
         self.assertIsNone(before["churn_bug_pairs"][1]["next_month_bug_reports"])
 
-        path = self._audit_file("2023-03-01", _classification(before, issue))
-        result = self._run_cli(path)
+        march_audit = self._audit_file("2023-03-01", _classification(before, issue))
+        april_audit = self._audit_file("2023-04-01", {})
+        single = self._run_cli(march_audit)
+        self.assertEqual(single["churn_bug_pairs"][1]["next_month_bug_reports"], 1)
+        self.assertIsNone(single["churn_bug_pairs"][2]["next_month_bug_reports"])
+
+        result = self._run_cli(april_audit, march_audit)
         self.assertEqual(result["input_manifest"]["git_scan_id"], str(scan["id"]))
+        self.assertEqual(
+            result["input_manifest"]["issue_input"]["audited_months"],
+            ["2023-03-01", "2023-04-01"],
+        )
         march = result["code_features"][2]
         self.assertEqual(march["observed_bug_labeled_issues_opened"], 0)
         self.assertEqual(march["issues_opened"], 1)
@@ -50,13 +59,16 @@ class IssueAuditTests(unittest.TestCase):
         self.assertIsNone(result["churn_bug_pairs"][-1]["outcome_month"])
         self.assertIsNone(result["churn_bug_pairs"][-1]["next_month_bug_reports"])
 
-        empty = self._run_cli(self._audit_file("2023-04-01", {}))
-        self.assertEqual(empty["churn_bug_pairs"][2]["next_month_bug_reports"], 0)
-        self.assertIsNone(empty["churn_bug_pairs"][1]["next_month_bug_reports"])
+        april = result["churn_bug_pairs"][2]
+        self.assertEqual(april["next_month_bug_reports"], 0)
+        self.assertEqual(april["outcome_issue_coverage"], "audited_external")
+        self.assertIsNone(result["churn_bug_pairs"][0]["next_month_bug_reports"])
         with connect() as db:
+            original = dataset_activity.read_pairs(db, before["dataset_version_id"])
+            self.assertEqual(original, before["churn_bug_pairs"])
+            saved = dataset_activity.read_pairs(db, single["dataset_version_id"])
             self.assertEqual(
-                dataset_activity.read_pairs(db, before["dataset_version_id"]),
-                before["churn_bug_pairs"],
+                json.loads(json.dumps(saved, default=str)), single["churn_bug_pairs"]
             )
 
     def test_rejects_incomplete_and_stale_audits_without_leaving_a_version(self):
@@ -64,46 +76,62 @@ class IssueAuditTests(unittest.TestCase):
         fixture.ingest("initial", [issue])
         first = self._build_version()
         before_count = _version_count()
+        empty = self._audit_file("2023-04-01", {})
         missing = self._audit_file("2023-03-01", {})
-        with self.assertRaisesRegex(IssueAuditError, "frozen issue IDs"):
-            self._build_version(read_issue_audit(missing, fixture.REPOSITORY))
+        with self.assertRaisesRegex(IssueAuditError, "2023-03-01.*frozen issue IDs"):
+            self._build_version(self._read_audits(empty, missing))
 
         path = self._audit_file("2023-03-01", _classification(first, issue))
         fixture.ingest("incremental", [issue | {"updated_at": "2025-12-01T00:00:00Z"}])
-        with self.assertRaisesRegex(IssueAuditError, "frozen issue IDs"):
-            self._build_version(read_issue_audit(path, fixture.REPOSITORY))
+        with self.assertRaisesRegex(IssueAuditError, "2023-03-01.*frozen issue IDs"):
+            self._build_version(self._read_audits(empty, path))
 
         self.assertEqual(_version_count(), before_count)
         with connect() as db:
             saved = dataset_months.read_months(db, first["dataset_version_id"])
         self.assertEqual(saved, first["code_features"])
 
-    def _build_version(self, audit=None):
+    def test_rejects_duplicate_and_outside_months(self):
+        fixture.ingest("initial", [])
+        before_count = _version_count()
+        march = self._audit_file("2023-03-01", {})
+        outside = self._audit_file("2026-01-01", {})
+        with self.assertRaisesRegex(
+            IssueAuditError, "Duplicate issue audit month: 2023-03-01"
+        ):
+            self._build_version(self._read_audits(march, march))
+        with self.assertRaisesRegex(IssueAuditError, "2026-01-01.*outside"):
+            self._build_version(self._read_audits(march, outside))
+        self.assertEqual(_version_count(), before_count)
+
+    def _build_version(self, audits=()):
         return store_metrics(
-            fixture.REPOSITORY, self.path, fixture.REF, versioned=True, audit=audit
+            fixture.REPOSITORY, self.path, fixture.REF, versioned=True, audits=audits
         )
 
-    def _run_cli(self, audit_path):
+    def _read_audits(self, *paths):
+        return read_issue_audits(list(paths), fixture.REPOSITORY)
+
+    def _run_cli(self, *audit_paths):
+        args = [
+            "code-dataset",
+            "--repo",
+            fixture.REPOSITORY,
+            "--path",
+            str(self.path),
+            "--ref",
+            fixture.REF,
+        ]
+        for path in audit_paths:
+            args.extend(("--issue-audit", str(path)))
         output = io.StringIO()
         with patch("app.pipeline.__main__.load_environment"), redirect_stdout(output):
-            status = main(
-                [
-                    "code-dataset",
-                    "--repo",
-                    fixture.REPOSITORY,
-                    "--path",
-                    str(self.path),
-                    "--ref",
-                    fixture.REF,
-                    "--issue-audit",
-                    str(audit_path),
-                ]
-            )
+            status = main(args)
         self.assertEqual(status, 0)
         return json.loads(output.getvalue())
 
     def _audit_file(self, month, classifications):
-        path = self.path / "audit.json"
+        path = self.path / f"audit-{month}.json"
         path.write_text(
             json.dumps(
                 {

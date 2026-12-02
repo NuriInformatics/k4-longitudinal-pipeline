@@ -13,7 +13,7 @@ from app.helpers import constants
 from app.helpers.output import print_error, print_json
 from app.ingestion.github import GitHubError
 from app.pipeline.git_history import ingest_history
-from app.pipeline.issue_audit import IssueAuditError, read_issue_audit
+from app.pipeline.issue_audit import IssueAuditError, read_issue_audits
 from app.pipeline.runner import InjectedFailure, WorkerBusy, execute
 from app.pipeline.runs import (
     InvalidSelection,
@@ -83,7 +83,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "code-dataset", help="Buat versi dataset bulanan pilot di PostgreSQL"
     )
     code_dataset.add_argument(
-        "--issue-audit", type=Path, help="Audit lokal untuk satu bulan Elysia"
+        "--issue-audit",
+        type=Path,
+        action="append",
+        default=[],
+        help="Audit lokal Elysia; ulangi opsi untuk bulan berbeda",
     )
     for command in (history, snapshots, churn, metrics, code_dataset):
         command.add_argument("--repo", required=True)
@@ -134,9 +138,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "git-history":
             result = ingest_history(args.repo, args.path, args.ref)
         elif args.command == "code-dataset":
-            audit = read_issue_audit(args.issue_audit, args.repo)
+            audits = read_issue_audits(args.issue_audit, args.repo)
             result = store_metrics(
-                args.repo, args.path, args.ref, versioned=True, audit=audit
+                args.repo, args.path, args.ref, versioned=True, audits=audits
             )
         else:
             run_id = _run_id(args)
