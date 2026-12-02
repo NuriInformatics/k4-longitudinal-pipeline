@@ -65,6 +65,18 @@ def resolve_tip(git_dir: Path, ref: str) -> str:
     return _sha(tip.decode().strip())
 
 
+def first_parent_dates(git_dir: Path, tip: str) -> list[tuple[str, datetime]]:
+    lines = _git(git_dir, "rev-list", "--first-parent", "--timestamp", _sha(tip))
+    try:
+        commits = []
+        for line in lines.decode("ascii").splitlines():
+            timestamp, sha = line.split()
+            commits.append((_sha(sha), datetime.fromtimestamp(int(timestamp), UTC)))
+    except (ValueError, OSError, OverflowError):
+        raise GitHistoryError("Invalid first-parent commit metadata") from None
+    return commits
+
+
 def read_commits(git_dir: Path, tip: str, start: datetime, end: datetime) -> list[dict]:
     data = _git(
         git_dir,

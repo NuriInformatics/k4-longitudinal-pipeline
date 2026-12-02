@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import UUID
 
 from app.code_analysis.git import GitHistoryError
+from app.code_analysis.snapshots import plan_snapshots
 from app.config import load_environment, load_study
 from app.database.connection import migrate
 from app.helpers import constants
@@ -64,9 +65,11 @@ def _build_parser() -> argparse.ArgumentParser:
     history = commands.add_parser(
         "git-history", help="Impor metadata commit dari clone lokal"
     )
-    history.add_argument("--repo", required=True)
-    history.add_argument("--path", required=True, type=Path)
-    history.add_argument("--ref", required=True)
+    snapshots = commands.add_parser("snapshots", help="Pilih SHA snapshot akhir bulan")
+    for command in (history, snapshots):
+        command.add_argument("--repo", required=True)
+        command.add_argument("--path", required=True, type=Path)
+        command.add_argument("--ref", required=True)
     resume = commands.add_parser("resume")
     status_command = commands.add_parser("status")
     for command in (resume, status_command):
@@ -94,6 +97,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "validate":
             print_json(load_study().model_dump(mode="json"))
+            return 0
+        if args.command == "snapshots":
+            print_json(plan_snapshots(args.repo, args.path, args.ref))
             return 0
         load_environment()
         if args.command == "migrate":

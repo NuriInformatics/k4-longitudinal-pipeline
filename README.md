@@ -211,6 +211,17 @@ Worker mencatat SHA tip dan semua commit yang dapat dijangkau dari tip dengan wa
 
 Satu scan diintegrasikan dalam satu transaksi. Jika gagal, ulangi perintah; tidak ada checkpoint halaman. Scan dengan studi, repo, ref, dan tip yang sama dipakai ulang. Jika ref berpindah, scan baru tidak menimpa keanggotaan scan lama.
 
+## Pilot snapshot bulanan
+
+Dengan clone lokal yang sama, pilih SHA akhir bulan tanpa mengakses DB atau GitHub:
+
+```bash
+.venv/bin/python -m app.pipeline snapshots --repo elysiajs/elysia \
+  --path data/repositories/elysia.git --ref refs/heads/main
+```
+
+Untuk setiap bulan studi, worker memilih commit pertama saat menelusuri jalur first-parent dari tip yang waktu committernya sebelum pukul 00:00 UTC tanggal 1 bulan berikutnya. Urutan jalur menentukan pilihan saat timestamp seri atau tidak monoton. Tanpa commit yang memenuhi batas, hasilnya `no_eligible_commit` dengan SHA `null`. CLI hanya menghasilkan JSON; belum menghitung churn atau menulis snapshot ke DB.
+
 ## Dokumentasi desain lokal
 
 - [Struktur proyek](artefact/design/project-structure.md)
@@ -221,4 +232,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Impor riwayat Git sudah tersedia. Berikutnya: observasi kontributor API dan persiapan snapshot bulanan. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Impor riwayat Git dan pemilihan snapshot bulanan sudah tersedia. Berikutnya: churn TypeScript first-parent di M5; observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
