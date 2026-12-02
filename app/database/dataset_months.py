@@ -2,6 +2,7 @@ from uuid import UUID
 
 from psycopg import Connection
 from psycopg.rows import DictRow
+from psycopg.types.json import Jsonb
 
 
 def insert_churn(
@@ -32,35 +33,43 @@ def issue_input_manifest(
 ) -> dict:
     runs = db.execute(
         """
-        SELECT run.id, run.status, task.status AS issue_task_status
+        SELECT run.id, run.status, task.status AS issue_task_status,
+               count(raw.id) AS processed_pages
         FROM pipeline.runs AS run
         JOIN pipeline.tasks AS task ON task.run_id = run.id
+        JOIN raw.api_responses AS raw ON raw.task_id = task.id
+            AND raw.repository = task.repository AND raw.processing_status = 'processed'
         WHERE run.study_id = %s AND task.repository = %s AND task.resource = 'issues'
-          AND EXISTS (
-              SELECT 1 FROM raw.api_responses AS raw
-              WHERE raw.task_id = task.id AND raw.repository = task.repository
-                AND raw.processing_status = 'processed'
-          )
+        GROUP BY run.id, task.status
         ORDER BY run.started_at, run.id
         """,
         (study_id, repository),
     ).fetchall()
     return {
         "coverage": "unverified" if runs else "unavailable",
+        "coverage_basis": "processed-issue-pages-not-monthly-coverage",
         "runs_with_processed_pages": [row | {"id": str(row["id"])} for row in runs],
     }
 
 
 def freeze_issue_inputs(
-    db: Connection[DictRow], version_id: UUID, study_id: UUID, repository: str
+    db: Connection[DictRow],
+    version_id: UUID,
+    study_id: UUID,
+    repository: str,
+    bug_label: str | None,
 ) -> None:
     db.execute(
         """
         INSERT INTO analytics.dataset_issue_inputs (
-            dataset_version_id, repository_id, month, issue_id, source_response_id
+            dataset_version_id, repository_id, month, issue_id, source_response_id,
+            bug_label_seen
         )
         SELECT snapshot.dataset_version_id, issue.repository_id, snapshot.month,
-               issue.id, issue.source_response_id
+               issue.id, issue.source_response_id,
+               CASE WHEN jsonb_typeof(issue.labels) = 'array'
+                   THEN issue.labels @> %(label)s::jsonb
+               END
         FROM analytics.snapshots AS snapshot
         JOIN operational.issues AS issue ON issue.repository_id = snapshot.repository_id
             AND issue.created_at >= (snapshot.month::timestamp AT TIME ZONE 'UTC')
@@ -68,11 +77,16 @@ def freeze_issue_inputs(
         JOIN raw.api_responses AS raw ON raw.id = issue.source_response_id
         JOIN pipeline.tasks AS task ON task.id = raw.task_id
         JOIN pipeline.runs AS run ON run.id = task.run_id
-        WHERE snapshot.dataset_version_id = %s AND run.study_id = %s
-          AND task.repository = %s AND raw.repository = task.repository
+        WHERE snapshot.dataset_version_id = %(version_id)s AND run.study_id = %(study_id)s
+          AND task.repository = %(repository)s AND raw.repository = task.repository
           AND task.resource = 'issues' AND raw.processing_status = 'processed'
         """,
-        (version_id, study_id, repository),
+        {
+            "version_id": version_id,
+            "study_id": study_id,
+            "repository": repository,
+            "label": None if bug_label is None else Jsonb([{"name": bug_label}]),
+        },
     )
 
 

@@ -20,7 +20,7 @@ from tests.pipeline.support import (
     response,
 )
 
-_REPO = "owner/month-inputs-test"
+_REPO = "elysiajs/elysia"
 _REF = "refs/heads/main"
 
 
@@ -47,17 +47,22 @@ class DatasetMonthTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {env.GITHUB_TOKEN: DUMMY_TOKEN}))
         self.enterContext(patch.object(metrics, "_analyze", return_value=[]))
 
-        issue = _issue(1, "2023-01-31T23:59:59Z")
-        pull = _issue(2, "2023-02-01T00:00:00Z") | {"pull_request": {}}
+        bug = {"id": 890010, "name": "bug"}
+        issue = _issue(1, "2023-01-31T23:59:59Z") | {"labels": [bug]}
+        pull = _issue(2, "2023-02-01T00:00:00Z") | {"pull_request": {}, "labels": [bug]}
         initial_id = _ingest("initial", [issue, pull])
         first = store_metrics(_REPO, path, _REF, versioned=True)
-        new_issue = _issue(3, "2023-02-01T00:00:00Z")
-        updated = issue | {"title": "Updated", "updated_at": "2025-12-01T00:00:00Z"}
-        next_id = _ingest("incremental", [updated, new_issue])
+        new_issue = _issue(3, "2023-02-01T00:00:00Z") | {"labels": [bug]}
+        unrelated = _issue(4, "2023-02-01T00:00:00Z") | {
+            "title": "Bug: title alone is not a label",
+            "labels": [{"id": 890011, "name": "not bug"}],
+        }
+        updated = issue | {"labels": [], "updated_at": "2025-12-01T00:00:00Z"}
+        next_id = _ingest("incremental", [updated, new_issue, unrelated])
         second = store_metrics(_REPO, path, _REF, versioned=True)
 
-        self._assert_months(first, [1, 0], [str(initial_id)])
-        self._assert_months(second, [1, 1], [str(initial_id), str(next_id)])
+        self._assert_months(first, [1, 0], [1, 0], [str(initial_id)])
+        self._assert_months(second, [1, 2], [0, 1], [str(initial_id), str(next_id)])
         with connect() as db:
             db.execute("SET LOCAL TIME ZONE 'Pacific/Honolulu'")
             old_rows = dataset_months.read_months(db, first["dataset_version_id"])
@@ -66,14 +71,24 @@ class DatasetMonthTests(unittest.TestCase):
             new_source = _issue_source(db, second["dataset_version_id"], issue["id"])
         self.assertNotEqual(old_source, new_source)
 
-    def _assert_months(self, result, observed, run_ids):
+    def _assert_months(self, result, observed, bug_labeled, run_ids):
         manifest = result["input_manifest"]["issue_input"]
         self.assertEqual(
             [row["id"] for row in manifest["runs_with_processed_pages"]], run_ids
         )
+        self.assertEqual(manifest["bug_label_rule"]["name"], "bug")
+        self.assertTrue(
+            all(
+                row["processed_pages"] == 1
+                for row in manifest["runs_with_processed_pages"]
+            )
+        )
         rows = result["code_features"][:2]
         self.assertEqual([row["issue_coverage"] for row in rows], ["unverified"] * 2)
         self.assertEqual([row["observed_issues_opened"] for row in rows], observed)
+        self.assertEqual(
+            [row["observed_bug_labeled_issues_opened"] for row in rows], bug_labeled
+        )
         for row in rows:
             self.assertIsNone(row["issues_opened"])
             self.assertIsNone(row["bug_reports"])
@@ -81,10 +96,10 @@ class DatasetMonthTests(unittest.TestCase):
 
 def _ingest(mode, issues):
     metadata = {
-        "id": 12345674,
+        "id": 43,
         "full_name": _REPO,
-        "owner": {"login": "owner"},
-        "name": "month-inputs-test",
+        "owner": {"login": "elysiajs"},
+        "name": "elysia",
         "default_branch": "main",
         "created_at": "2022-01-01T00:00:00Z",
     }
@@ -99,7 +114,7 @@ def _ingest(mode, issues):
 def _issue(number, timestamp):
     return {
         "id": 890000 + number,
-        "number": number,
+        "number": 890000 + number,
         "state": "open",
         "title": "Fixture",
         "created_at": timestamp,

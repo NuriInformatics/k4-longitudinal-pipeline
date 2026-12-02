@@ -252,7 +252,7 @@ Tanpa `--store`, perintah tidak mengakses DB. Untuk menyimpan hasil, arahkan `PG
 
 ## Pilot dataset kode bulanan
 
-Setelah `migrate` menerapkan `014_dataset_snapshots.sql` dan `015_dataset_month_inputs.sql`, jalankan di host dengan Node.js dan akses ke PostgreSQL:
+Setelah `migrate` menerapkan migrasi hingga `016_observed_bug_labels.sql`, jalankan di host dengan Node.js dan akses ke PostgreSQL:
 
 ```bash
 .venv/bin/python -m app.pipeline code-dataset --repo elysiajs/elysia \
@@ -263,7 +263,9 @@ Perintah ini memakai penyimpanan dan cache metrik yang sama, lalu membuat ID ver
 
 `code_features` juga memuat churn first-parent yang disimpan bersama versi, dari SHA tip dan scope yang sama. Input issue menyimpan ID dan raw response asal untuk issue lokal yang masuk periode dan berasal dari run studi yang sama. Manifest mencatat run yang memiliki halaman issue terproses.
 
-`issue_coverage` adalah `unverified` jika ada halaman terproses dan `unavailable` jika tidak ada. `observed_issues_opened` hanya menghitung issue yang tertangkap, bukan jumlah issue sebenarnya; nol di kolom ini berarti tidak ada observasi. `issues_opened` dan `bug_reports` tetap `null` sampai cakupan dan klasifikasi diverifikasi. PR, status penutupan, dan materialized view final belum masuk pilot.
+`issue_coverage` adalah `unverified` jika ada halaman terproses dan `unavailable` jika tidak ada. Manifest mencatat jumlah halaman terproses per run, bukan bukti cakupan per bulan. `observed_issues_opened` hanya menghitung issue yang tertangkap; nol berarti tidak ada observasi.
+
+Untuk Elysia, `observed_bug_labeled_issues_opened` menghitung issue yang membawa nama label persis `bug` pada observasi yang dibekukan, dikelompokkan berdasarkan bulan pembuatan. Ini bukan status label saat issue dibuka. Judul, `not bug`, dan PR tidak dihitung. Nol berarti tidak ada kecocokan di sampel, bukan tidak ada laporan bug. Versi lama, repo tanpa aturan, dan input tidak tersedia tetap `null` untuk kolom ini. `issues_opened` dan `bug_reports` tetap `null`. PR, status penutupan, dan materialized view final belum masuk pilot.
 
 ## Dokumentasi desain lokal
 
@@ -275,4 +277,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Elysia adalah satu-satunya repo uji selama pembangunan pipeline. Churn dan metrik snapshot memakai scope `src/` yang sama; penyimpanan metrik dan cache sudah diuji di PostgreSQL terisolasi. Pilot `code-dataset` sudah menyimpan snapshot, churn, dan observasi issue per versi. Berikutnya: tetapkan aturan cakupan dan klasifikasi bug, lalu gabungkan fitur GitHub yang tervalidasi. Audit scope dan uji repo lain menunggu pipeline siap. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Elysia adalah satu-satunya repo uji selama pembangunan pipeline. Churn dan metrik snapshot memakai scope `src/` yang sama; penyimpanan metrik dan cache sudah diuji di PostgreSQL terisolasi. Pilot `code-dataset` sudah menyimpan snapshot, churn, dan observasi issue per versi. Berikutnya: audit cakupan issue per bulan dan validasi aturan klasifikasi yang mencakup laporan tanpa label sebelum menghitung outcome penelitian. Audit scope dan uji repo lain menunggu pipeline siap. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

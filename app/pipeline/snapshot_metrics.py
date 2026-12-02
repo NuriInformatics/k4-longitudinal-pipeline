@@ -19,7 +19,7 @@ from app.database.connection import connect
 from app.pipeline.runner import WorkerBusy
 from app.pipeline.studies import store_study
 
-_TRANSFORM_VERSION = "pilot-month-v1"
+_TRANSFORM_VERSION = "pilot-month-v2"
 _SELECTION_RULE = "first-parent-before-next-month-utc-v1"
 
 
@@ -72,11 +72,18 @@ def _build_version(
         )
     }
     manifest["churn_rule"] = "first-parent-numstat-v1"
+    repository = plan["repository"]
+    bug_label = "bug" if repository.lower() == "elysiajs/elysia" else None
     with db.transaction():
         study_id = store_study(db, study)
-        manifest["issue_input"] = months_repo.issue_input_manifest(
-            db, study_id, plan["repository"]
-        )
+        issue_input = months_repo.issue_input_manifest(db, study_id, repository)
+        if bug_label is not None:
+            issue_input["bug_label_rule"] = {
+                "version": 1,
+                "name": bug_label,
+                "basis": "exact-name-in-frozen-issue-observation",
+            }
+        manifest["issue_input"] = issue_input
         version_id = dataset_repo.insert_version(
             db, study_id, _TRANSFORM_VERSION, manifest
         )
@@ -89,7 +96,7 @@ def _build_version(
             plan["snapshot_metrics"],
         )
         months_repo.insert_churn(db, version_id, repository_id, churn)
-        months_repo.freeze_issue_inputs(db, version_id, study_id, plan["repository"])
+        months_repo.freeze_issue_inputs(db, version_id, study_id, repository, bug_label)
         features = months_repo.read_months(db, version_id)
     return {
         "dataset_version_id": version_id,
