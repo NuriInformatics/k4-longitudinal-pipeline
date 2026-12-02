@@ -39,7 +39,7 @@ def measure_churn(repository: str, path: Path, ref: str) -> dict:
     git_dir, tip = open_study_revision(study, repository, path, ref)
     pathspecs, scope = load_source_scope(repository)
     history = git.first_parent_dates(git_dir, tip)
-    months = _monthly_churn(
+    months = monthly_churn(
         git_dir, history, study.start, study.end_exclusive, pathspecs
     )
     return {
@@ -52,7 +52,7 @@ def measure_churn(repository: str, path: Path, ref: str) -> dict:
     }
 
 
-def _monthly_churn(
+def monthly_churn(
     git_dir: Path,
     history: list[tuple[str, datetime]],
     start: date,

@@ -10,7 +10,7 @@ from uuid import UUID
 
 from app.code_analysis import metrics
 from app.config import load_study
-from app.database import dataset_snapshots as dataset_repo
+from app.database import dataset_months as months_repo
 from app.database import snapshot_metrics as metrics_repo
 from app.database.connection import connect
 from app.helpers import env
@@ -152,6 +152,7 @@ class SnapshotMetricsTests(unittest.TestCase):
         self.assertIsNone(feb["loc"])
         self.assertIsNone(feb["complexity_mean"])
         self.assertEqual(feb["analysis_run_id"], mar["analysis_run_id"])
+        self.assertEqual((jan["churn"], feb["additions"], mar["churn"]), (0, 1, 0))
 
         (self.path / "broken.ts").unlink()
         git_fixture.commit(self.path, "Fix", "2023-03-01")
@@ -163,10 +164,12 @@ class SnapshotMetricsTests(unittest.TestCase):
         self.assertEqual(second["code_features"][2]["metrics_status"], "complete")
         self.assertIsNone(second["code_features"][2]["loc_delta"])
         self.assertEqual(second["code_features"][3]["loc_delta"], 0)
+        self.assertEqual(second["code_features"][2]["deletions"], 1)
         with connect() as db:
-            original = dataset_repo.read_features(db, UUID(first["dataset_version_id"]))
-        self.assertEqual(str(original[2]["analysis_run_id"]), mar["analysis_run_id"])
-        self.assertIsNone(original[2]["loc"])
+            original = months_repo.read_months(db, UUID(first["dataset_version_id"]))
+        self.assertEqual(
+            json.loads(json.dumps(original, default=str)), first["code_features"]
+        )
 
     def _code_dataset(self):
         output = io.StringIO()

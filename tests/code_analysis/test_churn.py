@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.code_analysis import git
-from app.code_analysis.churn import _monthly_churn, parse_numstat
+from app.code_analysis.churn import monthly_churn, parse_numstat
 from app.code_analysis.source_scope import source_pathspecs
 from tests.code_analysis import support
 
@@ -33,7 +33,7 @@ class ChurnTests(unittest.TestCase):
     def test_failed_diff_is_not_zero_or_no_history(self):
         history = [("commit", datetime(2023, 2, 1, tzinfo=UTC))]
         with patch.object(git, "first_parent_numstat", side_effect=git.GitHistoryError):
-            rows = _monthly_churn(
+            rows = monthly_churn(
                 Path("unused"), history, date(2023, 1, 1), date(2023, 4, 1), FILTERS
             )
         self.assertEqual(
@@ -66,7 +66,7 @@ class ChurnTests(unittest.TestCase):
 
         git_dir = path / ".git"
         tip = git.resolve_tip(git_dir, "refs/heads/main")
-        rows = _monthly_churn(
+        rows = monthly_churn(
             git_dir,
             git.first_parent_dates(git_dir, tip),
             date(2023, 1, 1),

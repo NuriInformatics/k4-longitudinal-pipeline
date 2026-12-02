@@ -152,6 +152,8 @@ class GitHistoryIngestionTests(LocalGitFixture):
 
     def _assert_rollback(self):
         original = history_repo.insert_scan_commits
+        with connect() as db:
+            before = _history_counts(db)
 
         def fail_after_write(*args):
             original(*args)
@@ -165,16 +167,7 @@ class GitHistoryIngestionTests(LocalGitFixture):
         ):
             ingest_history(REPOSITORY, self.path, REF)
         with connect(autocommit=True) as db:
-            for table in (
-                "git_history_scans",
-                "commits",
-                "git_identities",
-                "commit_parents",
-            ):
-                count = db.execute(
-                    f"SELECT count(*) AS count FROM operational.{table}"
-                ).fetchone()["count"]
-                self.assertEqual(count, 0, table)
+            self.assertEqual(_history_counts(db), before)
             db.execute(
                 "SELECT pg_advisory_lock(289112025, hashtext(lower(%s)))", (REPOSITORY,)
             )
@@ -205,9 +198,10 @@ class GitHistoryIngestionTests(LocalGitFixture):
     def _assert_stored_history(self):
         with connect() as db:
             self.assertEqual(
-                db.execute("SELECT count(*) AS n FROM operational.commits").fetchone()[
-                    "n"
-                ],
+                db.execute(
+                    "SELECT count(*) AS n FROM operational.commits WHERE repository_id = %s",
+                    (12345671,),
+                ).fetchone()["n"],
                 3,
             )
             parents = db.execute(
@@ -228,8 +222,22 @@ class GitHistoryIngestionTests(LocalGitFixture):
                 ],
             )
             identities = db.execute(
-                "SELECT mapping_status, account_id FROM operational.git_identities"
+                """
+                SELECT mapping_status, account_id FROM operational.git_identities
+                WHERE git_email IN ('author@example.invalid', 'committer@example.invalid')
+                """
             ).fetchall()
             self.assertEqual(
                 identities, [{"mapping_status": "unresolved", "account_id": None}] * 2
             )
+
+
+def _history_counts(db):
+    return db.execute(
+        """
+        SELECT (SELECT count(*) FROM operational.git_history_scans) AS scans,
+               (SELECT count(*) FROM operational.commits) AS commits,
+               (SELECT count(*) FROM operational.git_identities) AS identities,
+               (SELECT count(*) FROM operational.commit_parents) AS parents
+        """
+    ).fetchone()

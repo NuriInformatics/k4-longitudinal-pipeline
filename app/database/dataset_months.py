@@ -1,0 +1,87 @@
+from uuid import UUID
+
+from psycopg import Connection
+from psycopg.rows import DictRow
+
+
+def insert_churn(
+    db: Connection[DictRow], version_id: UUID, repository_id: int, months: list[dict]
+) -> None:
+    with db.cursor() as cursor:
+        cursor.executemany(
+            """
+            INSERT INTO analytics.snapshot_churn (
+                dataset_version_id, repository_id, month, status, first_parent_commits,
+                additions, deletions, binary_changes, failed_diffs
+            )
+            VALUES (
+                %(version_id)s, %(repository_id)s, %(month)s, %(status)s,
+                %(first_parent_commits)s, %(additions)s, %(deletions)s,
+                %(binary_changes)s, %(failed_diffs)s
+            )
+            """,
+            (
+                row | {"version_id": version_id, "repository_id": repository_id}
+                for row in months
+            ),
+        )
+
+
+def issue_input_manifest(
+    db: Connection[DictRow], study_id: UUID, repository: str
+) -> dict:
+    runs = db.execute(
+        """
+        SELECT run.id, run.status, task.status AS issue_task_status
+        FROM pipeline.runs AS run
+        JOIN pipeline.tasks AS task ON task.run_id = run.id
+        WHERE run.study_id = %s AND task.repository = %s AND task.resource = 'issues'
+          AND EXISTS (
+              SELECT 1 FROM raw.api_responses AS raw
+              WHERE raw.task_id = task.id AND raw.repository = task.repository
+                AND raw.processing_status = 'processed'
+          )
+        ORDER BY run.started_at, run.id
+        """,
+        (study_id, repository),
+    ).fetchall()
+    return {
+        "coverage": "unverified" if runs else "unavailable",
+        "runs_with_processed_pages": [row | {"id": str(row["id"])} for row in runs],
+    }
+
+
+def freeze_issue_inputs(
+    db: Connection[DictRow], version_id: UUID, study_id: UUID, repository: str
+) -> None:
+    db.execute(
+        """
+        INSERT INTO analytics.dataset_issue_inputs (
+            dataset_version_id, repository_id, month, issue_id, source_response_id
+        )
+        SELECT snapshot.dataset_version_id, issue.repository_id, snapshot.month,
+               issue.id, issue.source_response_id
+        FROM analytics.snapshots AS snapshot
+        JOIN operational.issues AS issue ON issue.repository_id = snapshot.repository_id
+            AND issue.created_at >= (snapshot.month::timestamp AT TIME ZONE 'UTC')
+            AND issue.created_at < ((snapshot.month + INTERVAL '1 month') AT TIME ZONE 'UTC')
+        JOIN raw.api_responses AS raw ON raw.id = issue.source_response_id
+        JOIN pipeline.tasks AS task ON task.id = raw.task_id
+        JOIN pipeline.runs AS run ON run.id = task.run_id
+        WHERE snapshot.dataset_version_id = %s AND run.study_id = %s
+          AND task.repository = %s AND raw.repository = task.repository
+          AND task.resource = 'issues' AND raw.processing_status = 'processed'
+        """,
+        (version_id, study_id, repository),
+    )
+
+
+def read_months(db: Connection[DictRow], version_id: UUID) -> list[dict]:
+    return db.execute(
+        """
+        SELECT * FROM analytics.pilot_month_features
+        WHERE dataset_version_id = %s
+        ORDER BY repository_id, month
+        """,
+        (version_id,),
+    ).fetchall()

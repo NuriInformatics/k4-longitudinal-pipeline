@@ -7,7 +7,9 @@ from psycopg import Connection
 from psycopg.rows import DictRow
 
 from app.code_analysis import git, metrics
+from app.code_analysis.churn import monthly_churn
 from app.config import Study, load_study
+from app.database import dataset_months as months_repo
 from app.database import dataset_snapshots as dataset_repo
 from app.database import git_history as history_repo
 from app.database import operational
@@ -17,7 +19,7 @@ from app.database.connection import connect
 from app.pipeline.runner import WorkerBusy
 from app.pipeline.studies import store_study
 
-_TRANSFORM_VERSION = "snapshot-code-v1"
+_TRANSFORM_VERSION = "pilot-month-v1"
 _SELECTION_RULE = "first-parent-before-next-month-utc-v1"
 
 
@@ -41,12 +43,20 @@ def store_metrics(
             )
         result = {**plan, "config_hash": fingerprint, "snapshot_metrics": results}
         if versioned:
-            result.update(_build_version(db, study, repository_id, result))
+            history = git.first_parent_dates(git_dir, plan["tip_sha"])
+            churn = monthly_churn(
+                git_dir, history, study.start, study.end_exclusive, pathspecs
+            )
+            result.update(_build_version(db, study, repository_id, result, churn))
     return result
 
 
 def _build_version(
-    db: Connection[DictRow], study: Study, repository_id: int, plan: dict
+    db: Connection[DictRow],
+    study: Study,
+    repository_id: int,
+    plan: dict,
+    churn: list[dict],
 ) -> dict:
     manifest = {
         key: plan[key]
@@ -56,10 +66,17 @@ def _build_version(
             "tip_sha",
             "config_hash",
             "analysis_config_sha256",
+            "git_version",
+            "source_scope_version",
+            "source_roots",
         )
     }
+    manifest["churn_rule"] = "first-parent-numstat-v1"
     with db.transaction():
         study_id = store_study(db, study)
+        manifest["issue_input"] = months_repo.issue_input_manifest(
+            db, study_id, plan["repository"]
+        )
         version_id = dataset_repo.insert_version(
             db, study_id, _TRANSFORM_VERSION, manifest
         )
@@ -71,8 +88,14 @@ def _build_version(
             plan["snapshots"],
             plan["snapshot_metrics"],
         )
-        features = dataset_repo.read_features(db, version_id)
-    return {"dataset_version_id": version_id, "code_features": features}
+        months_repo.insert_churn(db, version_id, repository_id, churn)
+        months_repo.freeze_issue_inputs(db, version_id, study_id, plan["repository"])
+        features = months_repo.read_months(db, version_id)
+    return {
+        "dataset_version_id": version_id,
+        "input_manifest": manifest,
+        "code_features": features,
+    }
 
 
 def _configuration(plan: dict, pathspecs: list[str]) -> dict:

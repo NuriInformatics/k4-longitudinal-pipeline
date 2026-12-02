@@ -59,14 +59,3 @@ def insert_snapshots(
 def _run_id(snapshot: dict, results: dict) -> UUID | None:
     sha = snapshot["commit_sha"]
     return None if sha is None else results[sha]["id"]
-
-
-def read_features(db: Connection[DictRow], version_id: UUID) -> list[dict]:
-    return db.execute(
-        """
-        SELECT * FROM analytics.snapshot_code_features
-        WHERE dataset_version_id = %s
-        ORDER BY repository_id, month
-        """,
-        (version_id,),
-    ).fetchall()
