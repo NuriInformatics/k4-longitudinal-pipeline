@@ -8,7 +8,7 @@ Pipeline untuk mempelajari hubungan perubahan source TypeScript dengan laporan b
 - Periode bersama: Januari 2023–Desember 2025, UTC.
 - Python CLI + `requests` untuk GitHub + psycopg/PostgreSQL + Git/static analysis + Podman.
 - Respons mentah disimpan di PostgreSQL, bukan object storage.
-- Ringkasan repo–bulan direncanakan sebagai materialized view hasil SQL, bukan tabel input. API nanti hanya membaca hasilnya dengan filter versi, repo, dan bulan; worker menangani ingestion dan refresh. Framework belum dipilih, endpoint belum dibuat.
+- Ringkasan repo–bulan pilot tersedia di `analytics.repository_month_features`. `code-dataset` membuat versi baru dan me-refresh materialized view. API baca belum dibuat.
 - Notebook, Kafka, Airflow belum diperlukan.
 - Catatan perubahan dan kelanjutan lokal: [handoff terbaru](artefact/handoff/README.md).
 
@@ -62,7 +62,7 @@ Worker memegang satu lock repositori dan satu dari dua slot global. Worker lain 
 
 Worker menyimpan akun pembuka issue dan menormalkan label dari respons issue terbaru. `issue-events` menyimpan `labeled`, `unlabeled`, `closed`, dan `reopened` secara terpisah, dengan ID event, waktu kejadian, aktor jika tersedia, dan referensi raw. Jalankan `migrate` sebelum memakai worker baru; `006_issue_events.sql` juga menambah kolom yang dibaca `status` dan `resume`.
 
-Cakupan pilot **bukan** data historis lengkap. `initial` dan `resume` lulus smoke test GitHub live dengan Hono. Baseline Elysia selesai, lalu incremental live selesai dengan respons kosong. Dua worker live bersamaan pada repo berbeda sudah terverifikasi lewat `pg_locks`. Upsert incremental live nonkosong terverifikasi pada n8n: 43 entri, 42 PR disaring, 1 issue terhubung ke raw incremental. Rollback dan pemulihan Link yang ditolak diuji dengan respons simulasi. Pagination GitHub bukan snapshot konsisten. Snapshot dan metrik TypeScript tersedia sebagai pilot JSON lokal. Dataset bulanan dan API baca hasil belum tersedia.
+Cakupan pilot **bukan** data historis lengkap. `initial` dan `resume` lulus smoke test GitHub live dengan Hono. Baseline Elysia selesai, lalu incremental live selesai dengan respons kosong. Dua worker live bersamaan pada repo berbeda sudah terverifikasi lewat `pg_locks`. Upsert incremental live nonkosong terverifikasi pada n8n: 43 entri, 42 PR disaring, 1 issue terhubung ke raw incremental. Rollback dan pemulihan Link yang ditolak diuji dengan respons simulasi. Pagination GitHub bukan snapshot konsisten. Pilot dataset bulanan Elysia sudah berjalan secara lokal: 36 bulan dan 35 pasangan kalender di `analytics.monthly_churn_bug_pairs`. Tanpa audit issue untuk bulan outcome, hitungan bug tetap `NULL`. Observasi label `bug` bukan pengganti audit.
 
 ## Menjalankan lokal
 
@@ -78,6 +78,19 @@ python3.11 -m venv .venv
 `validate` tidak mengakses GitHub atau DB. Perintah lain membaca `PG*` dan `GITHUB_TOKEN` dari environment; CLI lokal juga membaca `.env` sederhana tanpa evaluasi shell. Environment proses diutamakan.
 
 Tes unit berjalan tanpa PostgreSQL. Untuk tes integrasi, siapkan database uji kosong bernama `pipeline_incremental_test`, arahkan `PG*` ke database itu, lalu jalankan perintah tes dengan `PIPELINE_TEST_POSTGRES=1`. Suite menerapkan migrasi dan mengisi data uji; gunakan database kosong lagi pada rerun. Tes memakai respons GitHub simulasi.
+
+### Dataset bulanan Elysia
+
+Jalankan `code-dataset` di host dengan Python, Git, Node.js, dan PostgreSQL. Image worker Compose saat ini hanya untuk ingestion, bukan analisis kode. Gunakan bare clone penuh Elysia dan SHA tip yang dipin. Arahkan `PG*` ke database yang memang disiapkan untuk pilot sebelum menjalankan migrasi.
+
+```bash
+npm --prefix tools/typescript-metrics ci --ignore-scripts --no-audit --no-fund
+.venv/bin/python -m app.pipeline migrate
+.venv/bin/python -m app.pipeline git-history --repo elysiajs/elysia --path PATH --ref SHA
+.venv/bin/python -m app.pipeline code-dataset --repo elysiajs/elysia --path PATH --ref SHA
+```
+
+Metadata repo harus sudah terintegrasi dengan `initial`. Ganti `PATH` dan `SHA` dengan clone dan tip lokal. `git-history` menyediakan hitungan commit dan author Git; keduanya `NULL` tanpa scan yang cocok. Untuk satu bulan yang sudah diaudit, tambahkan `--issue-audit AUDIT.json` saat membuat versi baru. Lihat [kontrak audit dan cakupan pilot](artefact/planning/steps/06-dataset-bulanan.md).
 
 ## Podman
 

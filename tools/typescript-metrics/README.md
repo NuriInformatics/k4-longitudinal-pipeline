@@ -13,4 +13,4 @@ printf '%s\n' '[{"path":"example.ts","source":"const pick = (flag: boolean) => f
 - **Kompleksitas:** per fungsi dengan body, mulai dari 1. Tambah 1 untuk `if`, loop `for`/`for-in`/`for-of`/`while`/`do`, `catch`, tiap `case` non-default, ternary runtime, serta `&&`, `||`, `??` dan assignment pendeknya. Tidak menghitung default parameter, optional chaining, branching pada tipe, atau branch dari fungsi bersarang ke fungsi luarnya. Ini definisi pilot, bukan klaim setara ESLint atau McCabe pada seluruh konstruksi TypeScript.
 - `parse_error` dan `unsupported` menghasilkan `loc: null` dan `functions: null`, bukan nol. File valid tanpa token atau tanpa fungsi bisa menghasilkan LOC 0 atau daftar fungsi kosong.
 
-Runner snapshot, filter lintas repo, penyimpanan DB, dan cache belum terhubung.
+Runner snapshot memakai scope Elysia yang sama untuk churn dan metrik. `metrics --store` menyimpan hasil di PostgreSQL dan memakai ulang hasil lengkap dengan SHA serta konfigurasi yang sama. `code-dataset` membekukan referensi hasil per versi. Lihat [cara menjalankan pilot](../../README.md#dataset-bulanan-elysia).
