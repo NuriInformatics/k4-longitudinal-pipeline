@@ -77,6 +77,37 @@ def first_parent_dates(git_dir: Path, tip: str) -> list[tuple[str, datetime]]:
     return commits
 
 
+def first_parent_numstat(
+    git_dir: Path, sha: str, parent: str | None, pathspecs: list[str]
+) -> bytes:
+    sha = _sha(sha)
+    revisions = ["--root", sha] if parent is None else [_sha(parent), sha]
+    return _git(
+        git_dir,
+        "diff-tree",
+        "--no-commit-id",
+        "-r",
+        "--numstat",
+        "-z",
+        "--find-renames=50%",
+        "-l0",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=all",
+        "--diff-algorithm=myers",
+        "--no-indent-heuristic",
+        "--no-relative",
+        *revisions,
+        "--",
+        *pathspecs,
+        attr_source=sha,
+    )
+
+
+def git_version(git_dir: Path) -> str:
+    return _git(git_dir, "version").decode("ascii").strip()
+
+
 def read_commits(git_dir: Path, tip: str, start: datetime, end: datetime) -> list[dict]:
     data = _git(
         git_dir,
@@ -129,13 +160,17 @@ def _sha(value: str) -> str:
 
 
 # Never fetch missing objects or include Git stderr, which may contain private paths.
-def _git(git_dir: Path, command: str, *args: str) -> bytes:
+def _git(
+    git_dir: Path, command: str, *args: str, attr_source: str | None = None
+) -> bytes:
+    attributes = [] if attr_source is None else [f"--attr-source={attr_source}"]
     try:
         return subprocess.run(
             [
                 "git",
                 "--no-replace-objects",
                 "--no-lazy-fetch",
+                *attributes,
                 f"--git-dir={git_dir}",
                 command,
                 *args,

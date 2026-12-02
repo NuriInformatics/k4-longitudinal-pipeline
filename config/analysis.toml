@@ -1,5 +1,4 @@
-# Konfigurasi awal; belum dipakai oleh runner static analysis.
-# Tool dan daftar filter final ditetapkan setelah pilot, bukan diasumsikan siap.
+# Filter kandidat untuk pilot churn; tool static analysis belum dipilih.
 language = "TypeScript"
 tool_status = "pending_pilot"
 include_extensions = [".ts", ".tsx"]

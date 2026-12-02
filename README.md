@@ -220,7 +220,18 @@ Dengan clone lokal yang sama, pilih SHA akhir bulan tanpa mengakses DB atau GitH
   --path data/repositories/elysia.git --ref refs/heads/main
 ```
 
-Untuk setiap bulan studi, worker memilih commit pertama saat menelusuri jalur first-parent dari tip yang waktu committernya sebelum pukul 00:00 UTC tanggal 1 bulan berikutnya. Urutan jalur menentukan pilihan saat timestamp seri atau tidak monoton. Tanpa commit yang memenuhi batas, hasilnya `no_eligible_commit` dengan SHA `null`. CLI hanya menghasilkan JSON; belum menghitung churn atau menulis snapshot ke DB.
+Untuk setiap bulan studi, worker memilih commit pertama saat menelusuri jalur first-parent dari tip yang waktu committernya sebelum pukul 00:00 UTC tanggal 1 bulan berikutnya. Urutan jalur menentukan pilihan saat timestamp seri atau tidak monoton. Tanpa commit yang memenuhi batas, hasilnya `no_eligible_commit` dengan SHA `null`. CLI hanya menghasilkan JSON; belum menulis snapshot ke DB.
+
+## Pilot churn TypeScript
+
+```bash
+.venv/bin/python -m app.pipeline churn --repo elysiajs/elysia \
+  --path data/repositories/elysia.git --ref refs/heads/main
+```
+
+Churn adalah jumlah baris ditambah dan dihapus. Setiap commit di jalur first-parent dibandingkan dengan parent pertamanya (commit root dengan tree kosong), lalu dikelompokkan menurut bulan UTC dari waktu committer. Ini bukan diff antar-snapshot atau hitungan perbaikan bug.
+
+Scope `.ts`/`.tsx` memakai filter kandidat di `config/analysis.toml`. Filter diterapkan sebelum deteksi rename 50%. Rename tanpa edit dalam scope tidak menambah churn; file yang masuk atau keluar scope dihitung sebagai penambahan atau penghapusan. Bulan dengan binary atau diff gagal berstatus `partial` dan churn `null`, bukan nol. JSON mencatat SHA tip, versi Git, dan hash konfigurasi. Tidak ada checkout, akses DB, atau request API.
 
 ## Dokumentasi desain lokal
 
@@ -232,4 +243,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Impor riwayat Git dan pemilihan snapshot bulanan sudah tersedia. Berikutnya: churn TypeScript first-parent di M5; observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Impor riwayat Git, snapshot bulanan, dan pilot churn Elysia sudah tersedia. Berikutnya: audit filter source dan pilih tool metrik TypeScript di M5. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
