@@ -289,6 +289,8 @@ Perintah ini memakai penyimpanan dan cache metrik yang sama, lalu membuat ID ver
 
 Untuk Elysia, `observed_bug_labeled_issues_opened` menghitung issue yang membawa nama label persis `bug` pada observasi yang dibekukan, dikelompokkan berdasarkan bulan pembuatan. Ini bukan status label saat issue dibuka. Judul, `not bug`, dan PR tidak dihitung. Nol berarti tidak ada kecocokan di sampel, bukan tidak ada laporan bug. Versi lama, repo tanpa aturan, dan input tidak tersedia tetap `null` untuk kolom ini. `issues_opened` dan `bug_reports` tetap `null`. PR, status penutupan, dan materialized view final belum masuk pilot.
 
+[Registri label laporan bug](config/bug-report-labels.toml) mencatat nama persis per repo, terpisah dari daftar sampel di `config/study.toml`. Registri belum dibaca oleh `code-dataset`; aturan yang berjalan masih khusus Elysia. [Bukti pemetaan](artefact/reports/bug-report-label-registry-2026-12-03.md) tersedia di catatan lokal.
+
 ## Dokumentasi desain lokal
 
 - [Struktur proyek](artefact/design/project-structure.md)
