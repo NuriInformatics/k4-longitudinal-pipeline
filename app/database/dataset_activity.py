@@ -91,6 +91,19 @@ def freeze_pulls(
     )
 
 
+def insert_issue_coverage(
+    db: Connection[DictRow], version_id: UUID, repository_id: int, month: str, row: dict
+) -> None:
+    db.execute(
+        """
+        INSERT INTO analytics.dataset_issue_coverage (
+            dataset_version_id, repository_id, month, evidence, issue_count
+        ) VALUES (%s, %s, %s, %s, %s)
+        """,
+        (version_id, repository_id, month, row["evidence"], row["issue_count"]),
+    )
+
+
 def insert_audit(
     db: Connection[DictRow], version_id: UUID, repository_id: int, row: dict
 ) -> None:

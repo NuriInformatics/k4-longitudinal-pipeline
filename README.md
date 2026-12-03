@@ -274,7 +274,7 @@ Tanpa `--store`, perintah tidak mengakses DB. Untuk menyimpan hasil, arahkan `PG
 
 ## Pilot dataset kode bulanan
 
-Setelah `migrate` menerapkan migrasi hingga `020_study_observations.sql`, jalankan di host dengan Node.js dan akses ke PostgreSQL:
+Setelah `migrate` menerapkan migrasi hingga `021_verified_label_pairs.sql`, jalankan di host dengan Node.js dan akses ke PostgreSQL:
 
 ```bash
 .venv/bin/python -m app.pipeline code-dataset --repo elysiajs/elysia \
@@ -293,6 +293,21 @@ Migrasi `020` tidak mengubah raw atau versi dataset lama. Build baru menolak rep
 
 Repo tanpa aturan atau tanpa input issue menghasilkan `null`. Nol berarti tidak ada kecocokan dalam observasi yang tersedia, bukan tidak ada laporan bug. Cakupan `unverified` tidak cukup untuk mengklaim sensus. `issues_opened`, `bug_reports`, dan `next_month_bug_reports` tetap memakai hasil audit eksternal jika tersedia, bukan proxy label. Elysia masih satu-satunya pilot. [Bukti pemetaan](artefact/reports/bug-report-label-registry-2026-12-03.md) tersedia di catatan lokal.
 
+### Outcome label bulan berikutnya
+
+Tambahkan `--issue-coverage bulan.json` untuk setiap bulan yang sudah dicocokkan dengan daftar issue publik pembanding. Bentuk file:
+
+```json
+{
+  "repository": "elysiajs/elysia",
+  "month": "2023-02-01",
+  "evidence": "Sumber, waktu pengambilan, dan metode pemeriksaan daftar ID",
+  "issue_ids": [1571288583, 1579109019, 1590402896, 1590403140]
+}
+```
+
+Pipeline memeriksa kesetaraan himpunan ID dengan input beku; tidak menilai apakah sumber pembanding lengkap. Cantumkan `[]` hanya bila bukti menunjukkan tidak ada issue publik pada bulan itu. Bulan atau ID duplikat dan bukti yang tidak cocok membatalkan versi. `churn_bug_pairs` memisahkan `next_month_bug_labeled_issues` dari `next_month_bug_reports` (audit). Hitungan label `null` untuk bulan berikutnya yang tidak diverifikasi, aturan tidak tersedia, atau tidak ada bulan berikutnya. `outcome_issue_ids_verified` hanya menyatakan pencocokan daftar ID, bukan sensus historis atau validasi makna label.
+
 ## Dokumentasi desain lokal
 
 - [Struktur proyek](artefact/design/project-structure.md)
@@ -303,4 +318,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Elysia adalah satu-satunya repo uji selama pembangunan pipeline. Churn dan metrik snapshot memakai scope `src/` yang sama; penyimpanan metrik dan cache sudah diuji di PostgreSQL terisolasi. Pilot `code-dataset` sudah menyimpan snapshot, churn, dan observasi issue per versi. Berikutnya: verifikasi cakupan issue per bulan dan perbaiki provenance lintas studi sebelum memakai proxy label sebagai outcome penelitian. Audit manual tetap terpisah. Audit scope dan uji repo lain menunggu pipeline siap. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Elysia adalah satu-satunya repo uji selama pembangunan pipeline. Churn dan metrik snapshot memakai scope `src/` yang sama; penyimpanan metrik dan cache sudah diuji di PostgreSQL terisolasi. Pilot `code-dataset` sudah menyimpan snapshot, churn, dan observasi issue per versi. Berikutnya: perluas verifikasi cakupan issue per bulan sebelum memakai proxy label untuk keseluruhan periode studi. Audit manual tetap terpisah. Audit scope dan uji repo lain menunggu pipeline siap. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

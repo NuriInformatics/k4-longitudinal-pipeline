@@ -14,6 +14,7 @@ from app.helpers.output import print_error, print_json
 from app.ingestion.github import GitHubError
 from app.pipeline.git_history import ingest_history
 from app.pipeline.issue_audit import IssueAuditError, read_issue_audits
+from app.pipeline.issue_coverage import IssueCoverageError, read_issue_coverage
 from app.pipeline.monthly_dataset import StudyObservationError
 from app.pipeline.runner import InjectedFailure, WorkerBusy, execute
 from app.pipeline.runs import (
@@ -90,6 +91,13 @@ def _build_parser() -> argparse.ArgumentParser:
         default=[],
         help="Audit lokal Elysia; ulangi opsi untuk bulan berbeda",
     )
+    code_dataset.add_argument(
+        "--issue-coverage",
+        type=Path,
+        action="append",
+        default=[],
+        help="Bukti daftar ID issue per bulan; ulangi opsi untuk bulan berbeda",
+    )
     for command in (history, snapshots, churn, metrics, code_dataset):
         command.add_argument("--repo", required=True)
         command.add_argument("--path", required=True, type=Path)
@@ -140,8 +148,14 @@ def main(argv: list[str] | None = None) -> int:
             result = ingest_history(args.repo, args.path, args.ref)
         elif args.command == "code-dataset":
             audits = read_issue_audits(args.issue_audit, args.repo)
+            coverage = read_issue_coverage(args.issue_coverage)
             result = store_metrics(
-                args.repo, args.path, args.ref, versioned=True, audits=audits
+                args.repo,
+                args.path,
+                args.ref,
+                versioned=True,
+                audits=audits,
+                coverage=coverage,
             )
         else:
             run_id = _run_id(args)
@@ -154,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         InjectedFailure,
         InvalidSelection,
         IssueAuditError,
+        IssueCoverageError,
         MetricsError,
         MissingIssueBaseline,
         StudyObservationError,

@@ -15,6 +15,7 @@ from app.database import pipeline as pipeline_repo
 from app.database import snapshot_metrics as metrics_repo
 from app.database.connection import connect
 from app.pipeline.issue_audit import IssueAudit
+from app.pipeline.issue_coverage import IssueCoverage
 from app.pipeline.monthly_dataset import build_version
 from app.pipeline.runner import WorkerBusy
 
@@ -26,6 +27,7 @@ def store_metrics(
     *,
     versioned: bool = False,
     audits: tuple[IssueAudit, ...] = (),
+    coverage: tuple[IssueCoverage, ...] = (),
 ) -> dict:
     study = load_study()
     git_dir, pathspecs, plan = metrics.prepare_metrics(study, repository, path, ref)
@@ -51,7 +53,14 @@ def store_metrics(
             )
             result.update(
                 build_version(
-                    db, study, repository_id, result, churn, audits, bug_labels
+                    db,
+                    study,
+                    repository_id,
+                    result,
+                    churn,
+                    audits,
+                    bug_labels,
+                    coverage,
                 )
             )
     return result

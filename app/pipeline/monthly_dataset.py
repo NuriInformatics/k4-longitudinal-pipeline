@@ -12,9 +12,14 @@ from app.database import dataset_snapshots as snapshots_repo
 from app.database import git_history as history_repo
 from app.database import study_observations
 from app.pipeline.issue_audit import IssueAudit, IssueAuditError, verify_issue_audit
+from app.pipeline.issue_coverage import (
+    IssueCoverage,
+    coverage_by_month,
+    verify_coverage,
+)
 from app.pipeline.studies import store_study
 
-_TRANSFORM_VERSION = "pilot-month-v5"
+_TRANSFORM_VERSION = "pilot-month-v6"
 _SELECTION_RULE = "first-parent-before-next-month-utc-v1"
 
 
@@ -30,8 +35,10 @@ def build_version(
     churn: list[dict],
     audits: tuple[IssueAudit, ...],
     bug_labels: tuple[str, ...],
+    coverage: tuple[IssueCoverage, ...],
 ) -> dict:
     audit_months = _audit_months(plan, audits)
+    coverage_months = coverage_by_month(plan, coverage)
     with db.transaction():
         activity_repo.lock_feature_build(db)
         study_id = store_study(db, study)
@@ -47,10 +54,20 @@ def build_version(
         manifest = _manifest(db, study_id, plan, bug_labels, scan_id)
         if audit_months:
             manifest["issue_input"]["audited_months"] = sorted(audit_months)
+        if coverage_months:
+            manifest["issue_input"]["issue_ids_verified_months"] = sorted(
+                coverage_months
+            )
         version_id = snapshots_repo.insert_version(
             db, study_id, _TRANSFORM_VERSION, manifest, scan_id
         )
         _freeze_inputs(db, version_id, study_id, repository_id, plan, churn, bug_labels)
+        for month, entry in coverage_months.items():
+            observed = activity_repo.issue_response_ids(db, version_id, month)
+            row = verify_coverage(entry, observed, manifest["issue_input"]["coverage"])
+            activity_repo.insert_issue_coverage(
+                db, version_id, repository_id, month, row
+            )
         for month, audit in audit_months.items():
             _store_audit(
                 db,
