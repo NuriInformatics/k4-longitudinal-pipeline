@@ -6,6 +6,7 @@ Pipeline untuk mempelajari hubungan perubahan source TypeScript dengan laporan b
 
 - Sampel saat ini: `honojs/hono`, `elysiajs/elysia`, `prisma/orm`, `nestjs/nest`, dan `remix-run/react-router`. Elysia tetap repo pilot; cakupan repo lain belum diverifikasi.
 - Periode bersama: Januari 2023–Desember 2025, UTC.
+- Riwayat kode mengikuti branch default GitHub: `main` untuk Hono, Elysia, Prisma ORM, dan React Router; `master` untuk NestJS. Pin SHA dari branch itu lewat `--ref` agar run dapat diulang. Jangan beralih ke branch rilis untuk mengisi bulan yang kosong.
 - Python CLI + `requests` untuk GitHub + psycopg/PostgreSQL + Git/static analysis + Podman.
 - Respons mentah disimpan di PostgreSQL, bukan object storage.
 - Ringkasan repo–bulan pilot tersedia di `analytics.repository_month_features`. `code-dataset` membuat versi baru dan me-refresh materialized view. API baca belum dibuat.
@@ -255,7 +256,7 @@ Churn adalah jumlah baris ditambah dan dihapus. Setiap commit di jalur first-par
 
 Churn dan metrik snapshot memakai pathspec Git yang sama dari `config/analysis.toml`. Atur `[source_roots]` dan, jika perlu, `[source_exclude_patterns]` per repo tanpa mengubah kode. Scope versi 3 memakai `src/` untuk Elysia dan Hono, `packages/` untuk NestJS, Prisma ORM, dan React Router. Paket yang dikirim, termasuk CLI, adapter, dan helper testing publik, tetap dihitung. Tes internal, contoh, benchmark, dan tooling build yang teridentifikasi dikecualikan. Repo tanpa root khusus memakai filter umum, bukan scope produksi yang terverifikasi.
 
-Untuk Prisma, [audit ref dan scope](artefact/reports/source-scope-2026-12-03.json) merekomendasikan `fd479fdcb26b48c6014d13f1c7caee6a2b7e4946` dari jalur `v7`, bukan `main` yang menunjuk lini kode berbeda. Ini kandidat pin studi, belum hasil run churn. Issue tetap dihitung di tingkat repo dan tidak diatribusikan ke branch tertentu.
+Prisma mengikuti `main`; `v7` bukan input studi. [Audit awal riwayat](artefact/reports/m4-prisma-trees.json) menemukan lini kode berbeda di `main`. Bulan tanpa commit yang memenuhi syarat pada rantai first-parent berstatus `no_eligible_commit`, dengan churn `NULL`, bukan nol. Issue tetap dihitung di tingkat repo, bukan per branch.
 
 Filter diterapkan sebelum deteksi rename 50%. Rename tanpa edit dalam scope tidak menambah churn; file yang masuk atau keluar scope dihitung sebagai penambahan atau penghapusan. Bulan dengan binary atau diff gagal berstatus `partial` dan churn `null`, bukan nol. JSON mencatat SHA tip, versi Git, versi scope, root, dan hash konfigurasi. Tidak ada checkout, akses DB, atau request API.
 
