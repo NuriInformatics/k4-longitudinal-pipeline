@@ -20,6 +20,7 @@ from app.ingestion.pulls.pull_requests import parse_pull_requests
 from app.ingestion.pulls.reviews import parse_reviews
 from app.ingestion.releases.release_tags import resolve_tags
 from app.ingestion.releases.releases import parse_releases
+from app.ingestion.transport.github_retry import GitHubError
 
 
 def load_and_integrate(
@@ -29,6 +30,7 @@ def load_and_integrate(
     *,
     issue_id: int | None = None,
     pull_request_id: int | None = None,
+    expected_repository_id: int | None = None,
 ) -> None:
     payload = json.loads(raw["response_body"])
     records = [payload] if resource == "repository" else payload
@@ -36,7 +38,9 @@ def load_and_integrate(
         not isinstance(item, dict) for item in records
     ):
         raise ValueError("Unexpected GitHub response shape")
-    if resource == "issues":
+    if resource == "repository" and expected_repository_id is not None:
+        _check_repository(raw, records[0], expected_repository_id)
+    elif resource == "issues":
         records = [item for item in records if "pull_request" not in item]
         _validate_issue_labels(records)
     elif resource == "issue_events":
@@ -56,6 +60,21 @@ def load_and_integrate(
         if resource in {"issues", "issue_events", "pull_requests", "reviews"}:
             observations_repo.mark_recorded(db, raw["id"])
         _finish_page(db, raw, following)
+
+
+def _check_repository(raw: dict, item: dict, expected_id: int) -> None:
+    name = item.get("full_name")
+    if (
+        type(item.get("id")) is int
+        and item["id"] == expected_id
+        and isinstance(name, str)
+        and name.lower() == raw["repository"].lower()
+        and item.get("private") is not True
+    ):
+        return
+    with connect() as db:
+        raw_repo.set_processing_status(db, raw["id"], "rejected")
+    raise GitHubError("Repository metadata differs from the registered public source")
 
 
 def _integrate_release_page(

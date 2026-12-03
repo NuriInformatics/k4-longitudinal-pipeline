@@ -14,6 +14,7 @@ from app.pipeline.runs.runs import MissingIssueBaseline, create_run, issue_since
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -54,6 +55,8 @@ class IncrementalTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(METADATA["id"], REPOSITORY)
+        register_fixture(43, "elysiajs/elysia")
 
     def test_old_issue_updates_once_and_cursor_waits_for_completed_run(self):
         with (

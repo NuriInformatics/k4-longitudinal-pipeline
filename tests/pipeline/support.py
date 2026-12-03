@@ -5,6 +5,7 @@ from functools import cache
 
 from requests import Response
 
+from app.database import sources
 from app.database.connection import connect, migrate
 
 DUMMY_TOKEN = "test-only"
@@ -25,6 +26,11 @@ def prepare_test_database() -> None:
         ):
             raise RuntimeError("Requires an empty pipeline_incremental_test database")
     migrate()
+
+
+def register_fixture(github_id: int, repository: str) -> None:
+    with connect() as db:
+        assert sources.activate_source(db, github_id, repository) is not None
 
 
 def response(payload, next_url: str | None = None) -> Response:

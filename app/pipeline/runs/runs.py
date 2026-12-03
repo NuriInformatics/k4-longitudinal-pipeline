@@ -4,13 +4,14 @@ from uuid import UUID, uuid4
 from psycopg import Connection
 from psycopg.rows import DictRow
 
-from app.config import load_study
+from app.config import Study, load_study
 from app.database import pipeline as pipeline_repo
 from app.database.connection import connect
 from app.database.github import issue_events as event_repo
 from app.database.github import pull_requests as pull_repo
 from app.helpers import constants
 from app.ingestion.transport.github import resource_filters, resource_url
+from app.pipeline.sources import require_active_source
 from app.pipeline.studies import store_study
 
 
@@ -51,8 +52,6 @@ def create_run(
     pull_numbers: list[int] | None = None,
 ) -> str:
     study = load_study()
-    if repository not in study.repositories:
-        raise ValueError("Repository is not configured in the study")
     page_sizes = constants.ISSUE_PAGE_SIZES
     if page_size not in page_sizes:
         raise ValueError(
@@ -60,13 +59,15 @@ def create_run(
         )
 
     run_id = str(uuid4())
-    configuration = {
-        "repository": repository,
-        "page_size": page_size,
-        "coverage": "pilot",
-    }
-
     with connect() as db:
+        source = require_active_source(db, repository)
+        repository, study = _study_context(study, source["full_name"])
+        configuration = {
+            "repository": repository,
+            "repository_id": source["github_id"],
+            "page_size": page_size,
+            "coverage": "pilot",
+        }
         study_id = store_study(db, study)
         tasks = _plan_tasks(
             db, study_id, mode, configuration, issue_numbers, pull_numbers
@@ -75,6 +76,14 @@ def create_run(
         for resource, parent in tasks:
             _create_task(db, run_id, resource, configuration, parent=parent)
     return run_id
+
+
+def _study_context(study: Study, full_name: str) -> tuple[str, Study]:
+    for member in study.repositories:
+        if member.lower() == full_name.lower():
+            return member, study
+    repository = full_name.lower()
+    return repository, study.model_copy(update={"repositories": [repository]})
 
 
 def _plan_tasks(

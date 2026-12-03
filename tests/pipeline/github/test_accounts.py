@@ -10,6 +10,7 @@ from app.pipeline.runs.runs import create_run
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -40,6 +41,7 @@ class AccountTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(METADATA["id"], REPOSITORY)
 
     def test_issue_ingestion_records_account_provenance(self):
         unknown = ISSUE | {"id": 902, "number": 2, "user": None}

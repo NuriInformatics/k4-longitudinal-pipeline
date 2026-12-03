@@ -21,6 +21,7 @@ from app.pipeline.runs.runs import create_run
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -107,6 +108,7 @@ class GitHistoryIngestionTests(LocalGitFixture):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(12345671, REPOSITORY)
 
     def setUp(self):
         super().setUp()

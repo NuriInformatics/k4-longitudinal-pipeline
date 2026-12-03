@@ -22,6 +22,7 @@ from tests.code_analysis import support as git_fixture
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -35,6 +36,7 @@ class SnapshotMetricsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(12345672, REPOSITORY)
 
     def setUp(self):
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory()))

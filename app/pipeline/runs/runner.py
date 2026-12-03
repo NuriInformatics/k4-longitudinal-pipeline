@@ -80,13 +80,24 @@ def _run_pending_tasks(current: dict, max_pages: int, fail_after_raw: bool) -> N
             configuration["page_size"],
             configuration.get("issues_since"),
         )
-        used = process_task(task, remaining, fail_after_raw, filters=filters)
+        used = process_task(
+            task,
+            remaining,
+            fail_after_raw,
+            filters=filters,
+            expected_repository_id=configuration.get("repository_id"),
+        )
         if is_paged and max_pages:
             remaining -= used
 
 
 def process_task(
-    task: dict, max_pages: int, fail_after_raw: bool, *, filters: dict[str, str | int]
+    task: dict,
+    max_pages: int,
+    fail_after_raw: bool,
+    *,
+    filters: dict[str, str | int],
+    expected_repository_id: int | None = None,
 ) -> int:
     task_id = task["id"]
     with connect() as db:
@@ -94,7 +105,7 @@ def process_task(
 
     try:
         task_status, used = _process_pages(
-            task, max_pages, fail_after_raw, filters=filters
+            task, max_pages, fail_after_raw, filters, expected_repository_id
         )
         if task_status != "unavailable":
             with connect() as db:
@@ -109,7 +120,11 @@ def process_task(
 
 
 def _process_pages(
-    task: dict, max_pages: int, fail_after_raw: bool, *, filters: dict[str, str | int]
+    task: dict,
+    max_pages: int,
+    fail_after_raw: bool,
+    filters: dict[str, str | int],
+    expected_repository_id: int | None,
 ) -> tuple[str, int]:
     resource = task["resource"]
     repository = task["repository"]
@@ -117,6 +132,11 @@ def _process_pages(
     if resource != "repository":
         with connect() as db:
             repository_id = operational.require_repository_id(db, repository)
+        if (
+            expected_repository_id is not None
+            and repository_id != expected_repository_id
+        ):
+            raise GitHubError("Stored repository ID differs from registered source")
 
     count = 0
     while True:
@@ -145,6 +165,7 @@ def _process_pages(
             following,
             issue_id=task["issue_id"],
             pull_request_id=task["pull_request_id"],
+            expected_repository_id=expected_repository_id,
         )
         count += 1
         if following and max_pages and count >= max_pages:

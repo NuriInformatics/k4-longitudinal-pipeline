@@ -11,6 +11,15 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("validate")
     commands.add_parser("migrate")
+    add = commands.add_parser("add", help="Daftarkan satu atau beberapa repo publik")
+    add.add_argument("--repo", required=True, nargs="+", metavar="OWNER/REPO")
+    commands.add_parser("list", help="Lihat sumber aktif dan nonaktif")
+    runs = commands.add_parser("runs", help="Lihat riwayat run satu repo")
+    runs.add_argument("--repo", required=True, metavar="OWNER/REPO")
+    remove = commands.add_parser(
+        "remove", help="Nonaktifkan sumber tanpa menghapus data"
+    )
+    remove.add_argument("--repo", required=True, metavar="OWNER/REPO")
     verify = commands.add_parser(
         "verify-issue-coverage", help="Cocokkan ID issue dari REST dan Search per bulan"
     )

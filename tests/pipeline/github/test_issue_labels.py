@@ -14,6 +14,7 @@ from app.pipeline.runs.runs import create_run
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -45,6 +46,8 @@ class IssueLabelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(METADATA["id"], REPOSITORY)
+        register_fixture(97, "owner/label-fk-test")
 
     def test_issue_labels_sync_rename_removal_and_reject_missing_labels(self):
         updated = ISSUE | {

@@ -11,8 +11,13 @@ Siapkan Podman Compose dan isi `.env` berdasarkan [`.env.example`](.env.example)
 ```bash
 podman compose build worker
 podman compose up -d db
-podman compose run --rm worker migrate
-podman compose run --rm worker --help
+./pipeline migrate
+./pipeline list
+./pipeline add --repo elysiajs/elysia
+./pipeline initial --repo elysiajs/elysia --max-pages 1
+./pipeline runs --repo elysiajs/elysia
 ```
 
-Entrypoint Python: `python -m app.pipeline`. Daftar repo studi ada di [`config/study.toml`](config/study.toml), SHA historis di [`config/study-refs.toml`](config/study-refs.toml).
+Registri mulai kosong. `add --repo` menerima beberapa nama dipisah spasi; `remove --repo` menonaktifkan sumber hanya jika tidak ada run yang masih terbuka. Gunakan `resume --run-id RUN_ID` untuk melanjutkan run, atau `./pipeline --help` untuk melihat opsi lain.
+
+Entrypoint Python: `python -m app.pipeline`. Sampel studi tetap di [`config/study.toml`](config/study.toml), SHA historis di [`config/study-refs.toml`](config/study-refs.toml).

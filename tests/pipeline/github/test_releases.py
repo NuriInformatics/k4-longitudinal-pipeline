@@ -13,6 +13,7 @@ from app.pipeline.runs.runs import create_run, status
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -67,6 +68,7 @@ class ReleaseIngestionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(REPO_ID, REPOSITORY)
 
     def setUp(self):
         study = load_study().model_copy(update={"repositories": [REPOSITORY]})

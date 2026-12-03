@@ -15,6 +15,7 @@ from app.pipeline.runs.runs import InvalidSelection, create_run, status
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -29,6 +30,7 @@ class EventReconciliationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(99, REPOSITORY)
 
     def test_reconciliation_budget_resume_and_per_issue_outcomes(self):
         study = load_study().model_copy(update={"repositories": [REPOSITORY]})

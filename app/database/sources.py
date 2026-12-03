@@ -1,0 +1,86 @@
+from psycopg import Connection
+from psycopg.rows import DictRow
+
+
+def activate_source(
+    db: Connection[DictRow], github_id: int, full_name: str
+) -> dict | None:
+    return db.execute(
+        """
+        INSERT INTO pipeline.sources AS source (github_id, full_name)
+        VALUES (%s, %s)
+        ON CONFLICT (github_id) DO UPDATE SET
+            full_name = EXCLUDED.full_name, active = true
+        WHERE lower(source.full_name) = lower(EXCLUDED.full_name)
+        RETURNING github_id, full_name, active
+        """,
+        (github_id, full_name),
+    ).fetchone()
+
+
+def source_by_name(db: Connection[DictRow], repository: str) -> dict | None:
+    return db.execute(
+        """
+        SELECT github_id, full_name, active
+        FROM pipeline.sources
+        WHERE lower(full_name) = lower(%s)
+        FOR UPDATE
+        """,
+        (repository,),
+    ).fetchone()
+
+
+def deactivate_source(db: Connection[DictRow], github_id: int) -> dict:
+    return db.execute(
+        """
+        UPDATE pipeline.sources SET active = false WHERE github_id = %s
+        RETURNING github_id, full_name, active
+        """,
+        (github_id,),
+    ).fetchone()
+
+
+def list_sources(db: Connection[DictRow]) -> list[dict]:
+    return db.execute(
+        "SELECT github_id, full_name, active FROM pipeline.sources ORDER BY lower(full_name)"
+    ).fetchall()
+
+
+def list_runs(db: Connection[DictRow], repository: str) -> list[dict]:
+    return db.execute(
+        """
+        SELECT id, mode, status, started_at
+        FROM pipeline.runs
+        WHERE lower(configuration->>'repository') = lower(%s)
+        ORDER BY started_at DESC, id DESC
+        """,
+        (repository,),
+    ).fetchall()
+
+
+def blocking_run(db: Connection[DictRow], repository: str) -> dict | None:
+    return db.execute(
+        """
+        SELECT id, status
+        FROM pipeline.runs
+        WHERE lower(configuration->>'repository') = lower(%s) AND status <> 'completed'
+        ORDER BY started_at DESC, id DESC
+        LIMIT 1
+        """,
+        (repository,),
+    ).fetchone()
+
+
+def conflicting_repository(
+    db: Connection[DictRow], github_id: int, full_name: str
+) -> bool:
+    return db.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM operational.repositories
+            WHERE (id = %s AND lower(full_name) <> lower(%s))
+               OR (id <> %s AND lower(full_name) = lower(%s))
+        ) AS conflict
+        """,
+        (github_id, full_name, github_id, full_name),
+    ).fetchone()["conflict"]

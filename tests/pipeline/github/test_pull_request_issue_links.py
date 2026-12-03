@@ -13,6 +13,7 @@ from app.pipeline.runs.runs import InvalidSelection, create_run, status
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -92,6 +93,7 @@ class TimelineIngestionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(REPO_ID, REPOSITORY)
 
     def test_reference_and_closing_commit_have_distinct_replayable_evidence(self):
         study = load_study().model_copy(update={"repositories": [REPOSITORY]})

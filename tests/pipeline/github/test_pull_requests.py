@@ -16,6 +16,7 @@ from app.pipeline.runs.runs import create_run, status
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -80,6 +81,7 @@ class PullRequestIngestionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(METADATA["id"], REPOSITORY)
 
     def test_pr_run_replays_pending_page_and_preserves_newer_merge(self):
         study = load_study().model_copy(update={"repositories": [REPOSITORY]})

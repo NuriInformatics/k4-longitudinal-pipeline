@@ -18,6 +18,14 @@ class BugLabelConfigError(ValueError):
     pass
 
 
+def validate_repository_name(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", value):
+        raise ValueError("Repositori harus berformat owner/repo, bukan URL atau path")
+    if value.split("/")[1] in {".", ".."}:
+        raise ValueError("Nama repositori tidak valid")
+    return value
+
+
 class Study(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -33,12 +41,7 @@ class Study(BaseModel):
     @classmethod
     def validate_repositories(cls, values: list[str]) -> list[str]:
         for value in values:
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", value):
-                raise ValueError(
-                    "Repositori harus berformat owner/repo, bukan URL atau path"
-                )
-            if value.split("/")[1] in {".", ".."}:
-                raise ValueError("Nama repositori tidak valid")
+            validate_repository_name(value)
         if len({value.lower() for value in values}) != len(values):
             raise ValueError("Repositori duplikat")
         return values

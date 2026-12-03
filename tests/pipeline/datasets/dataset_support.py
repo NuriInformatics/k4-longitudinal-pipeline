@@ -9,7 +9,7 @@ from app.helpers import env
 from app.pipeline.runs.runner import execute
 from app.pipeline.runs.runs import create_run
 from tests.code_analysis import support as git_fixture
-from tests.pipeline.support import DUMMY_TOKEN, response
+from tests.pipeline.support import DUMMY_TOKEN, register_fixture, response
 
 REPOSITORY = "elysiajs/elysia"
 REF = "refs/heads/main"
@@ -57,6 +57,7 @@ def ingest(mode, issues):
 
 
 def execute_fixture(mode, pages, **scope):
+    register_fixture(metadata()["id"], REPOSITORY)
     with patch("requests.Session.get", side_effect=pages):
         run = create_run(REPOSITORY, mode=mode, **scope)
         assert execute(run)["status"] == "completed"

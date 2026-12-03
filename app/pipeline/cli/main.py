@@ -10,6 +10,7 @@ from app.config import BugLabelConfigError, load_environment, load_study
 from app.database.connection import migrate
 from app.helpers.output import print_error, print_json
 from app.ingestion.transport.github import GitHubError
+from app.pipeline import sources
 from app.pipeline.cli.parser import build_parser
 from app.pipeline.code_analysis.git_history import ingest_history
 from app.pipeline.code_analysis.snapshot_metrics import store_metrics
@@ -48,6 +49,14 @@ def main(argv: list[str] | None = None) -> int:
         load_environment()
         if args.command == "migrate":
             result = {"applied": migrate()}
+        elif args.command == "add":
+            result = sources.add_sources(args.repo)
+        elif args.command == "list":
+            result = sources.list_sources()
+        elif args.command == "runs":
+            result = sources.list_runs(args.repo)
+        elif args.command == "remove":
+            result = sources.remove_source(args.repo)
         elif args.command == "verify-issue-coverage":
             result = verify_issue_month(args.repo, args.month)
         elif args.command == "status":
@@ -81,6 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         MissingIssueBaseline,
         StudyObservationError,
         WorkerBusy,
+        sources.SourceError,
     ) as error:
         print_error(str(error))
         return 1

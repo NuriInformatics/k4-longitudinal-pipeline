@@ -11,6 +11,7 @@ from app.pipeline.runs.runs import create_run, status
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -21,6 +22,7 @@ class PaginationRecoveryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(44, "prisma/orm")
 
     def test_resume_refetches_checkpoint_after_rejected_link(self):
         repository = "prisma/orm"

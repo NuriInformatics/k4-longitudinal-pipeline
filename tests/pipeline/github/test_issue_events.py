@@ -17,6 +17,7 @@ from app.pipeline.runs.runs import MissingIssueBaseline, create_run, status
 from tests.pipeline.support import (
     DUMMY_TOKEN,
     prepare_test_database,
+    register_fixture,
     requires_postgres,
     response,
 )
@@ -54,6 +55,7 @@ class IssueEventTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         prepare_test_database()
+        register_fixture(METADATA["id"], REPOSITORY)
 
     def test_paginated_event_backfill_resumes_without_changing_issue_snapshot(self):
         study = load_study().model_copy(update={"repositories": [REPOSITORY]})
