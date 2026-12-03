@@ -2,6 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
+from app.config import load_study
 from app.database.connection import connect
 from app.helpers import env
 from app.pipeline.runner import execute
@@ -13,13 +14,13 @@ from tests.pipeline.support import (
     response,
 )
 
-REPOSITORY = "n8n-io/n8n"
+REPOSITORY = "example/account-fixture"
 METADATA = {
     "id": 90,
     "full_name": REPOSITORY,
-    "owner": {"login": "n8n-io"},
-    "name": "n8n",
-    "default_branch": "master",
+    "owner": {"login": "example"},
+    "name": "account-fixture",
+    "default_branch": "main",
     "created_at": "2022-01-01T00:00:00Z",
 }
 ISSUE = {
@@ -42,7 +43,9 @@ class AccountTests(unittest.TestCase):
 
     def test_issue_ingestion_records_account_provenance(self):
         unknown = ISSUE | {"id": 902, "number": 2, "user": None}
+        study = load_study().model_copy(update={"repositories": [REPOSITORY]})
         with (
+            patch("app.pipeline.runs.load_study", return_value=study),
             patch.dict(os.environ, {env.GITHUB_TOKEN: DUMMY_TOKEN}),
             patch("requests.Session.get") as get,
         ):

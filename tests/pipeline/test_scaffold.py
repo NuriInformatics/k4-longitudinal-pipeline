@@ -39,10 +39,11 @@ class ScaffoldTests(unittest.TestCase):
             redirect_stdout(output),
         ):
             self.assertEqual(main(["validate"]), 0)
+            expected_repositories = load_study().repositories
         study = json.loads(output.getvalue())
         self.assertEqual(study["source_language"], "TypeScript")
         self.assertEqual(study["start"], "2023-01-01")
-        self.assertEqual(len(study["repositories"]), 4)
+        self.assertEqual(study["repositories"], expected_repositories)
         self.assertEqual(len(study["research_questions"]), 3)
 
     def test_invalid_configuration(self):

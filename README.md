@@ -4,7 +4,7 @@ Pipeline untuk mempelajari hubungan perubahan source TypeScript dengan laporan b
 
 ## Konfigurasi penelitian
 
-- Repositori: `honojs/hono`, `elysiajs/elysia`, `n8n-io/n8n`, `prisma/orm`; audit kelengkapan masih diperlukan.
+- Sampel saat ini: `honojs/hono`, `elysiajs/elysia`, `prisma/orm`, `nestjs/nest`, dan `remix-run/react-router`. Elysia tetap repo pilot; cakupan repo lain belum diverifikasi.
 - Periode bersama: Januari 2023–Desember 2025, UTC.
 - Python CLI + `requests` untuk GitHub + psycopg/PostgreSQL + Git/static analysis + Podman.
 - Respons mentah disimpan di PostgreSQL, bukan object storage.
