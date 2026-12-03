@@ -1,5 +1,7 @@
 .git
 .venv
+.claude/worktrees
+.ruff_cache
 .env
 .env.*
 __pycache__
