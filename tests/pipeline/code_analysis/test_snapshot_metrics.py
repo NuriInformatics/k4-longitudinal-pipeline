@@ -14,7 +14,7 @@ from app.database.code_analysis import snapshot_metrics as metrics_repo
 from app.database.connection import connect
 from app.database.datasets import dataset_months as months_repo
 from app.helpers import env
-from app.pipeline.__main__ import main
+from app.pipeline.cli.main import main
 from app.pipeline.code_analysis.snapshot_metrics import store_metrics
 from app.pipeline.runs.runner import execute
 from app.pipeline.runs.runs import create_run
@@ -177,7 +177,7 @@ class SnapshotMetricsTests(unittest.TestCase):
     def _code_dataset(self):
         output = io.StringIO()
         with (
-            patch("app.pipeline.__main__.load_environment"),
+            patch("app.pipeline.cli.main.load_environment"),
             patch.object(metrics, "_analyze", side_effect=_fixture_analyze),
             redirect_stdout(output),
         ):

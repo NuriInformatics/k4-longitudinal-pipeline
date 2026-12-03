@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from app.config import DEFAULT_STUDY_CONFIG, Study, load_environment, load_study
 from app.helpers import env
-from app.pipeline.__main__ import main
+from app.pipeline.cli.main import main
 
 CONFIG = str(DEFAULT_STUDY_CONFIG)
 
@@ -65,12 +65,12 @@ class ScaffoldTests(unittest.TestCase):
         page_size = 5
         max_pages = 2
         with (
-            patch("app.pipeline.__main__.load_environment"),
+            patch("app.pipeline.cli.main.load_environment"),
             patch(
-                "app.pipeline.__main__.create_run", return_value="test-run"
+                "app.pipeline.cli.main.create_run", return_value="test-run"
             ) as create,
             patch(
-                "app.pipeline.__main__.execute", return_value={"status": "paused"}
+                "app.pipeline.cli.main.execute", return_value={"status": "paused"}
             ) as run,
             redirect_stderr(io.StringIO()),
             redirect_stdout(io.StringIO()),

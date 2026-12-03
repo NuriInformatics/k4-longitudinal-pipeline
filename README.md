@@ -30,7 +30,7 @@ app/
   ingestion/         # transport/, issues/, pulls/, releases/
   code_analysis/     # Git, snapshot, churn, metrik
   database/          # github/, code_analysis/, datasets/; koneksi dan SQL bersama
-  pipeline/          # __main__.py; runs/, code_analysis/, datasets/
+  pipeline/          # __main__.py; cli/, runs/, code_analysis/, datasets/
 config/              # Konfigurasi studi dan aturan analisis
 sql/
   migrations/        # foundation/, github/, code_analysis/, datasets/
@@ -63,6 +63,8 @@ Worker menyimpan akun pembuka issue dan menormalkan label dari respons issue ter
 Cakupan pilot **bukan** data historis lengkap. `initial` dan `resume` lulus smoke test GitHub live dengan Hono. Baseline Elysia selesai, lalu incremental live selesai dengan respons kosong. Dua worker live bersamaan pada repo berbeda sudah terverifikasi lewat `pg_locks`. Upsert incremental live nonkosong terverifikasi pada n8n: 43 entri, 42 PR disaring, 1 issue terhubung ke raw incremental. Rollback dan pemulihan Link yang ditolak diuji dengan respons simulasi. Pagination GitHub bukan snapshot konsisten. [Pilot Elysia](artefact/reports/datasets/m6-elysia-unified-coverage-2026-12-03.json) menghasilkan satu versi 36 bulan dan 35 pasangan kalender dengan kecocokan ID REST–Search di `analytics.monthly_churn_bug_pairs`. Pilot memakai replay pada PostgreSQL sekali pakai: 1.167 issue publik, 686 berlabel persis `bug`. Hitungan audit eksternal tetap `NULL` tanpa dokumen audit; outcome label bukan hasil audit.
 
 ## Menjalankan lokal
+
+`python -m app.pipeline` masuk lewat [`__main__.py`](app/pipeline/__main__.py). [`cli/parser.py`](app/pipeline/cli/parser.py) mendefinisikan argumen; [`cli/main.py`](app/pipeline/cli/main.py) memanggil service sesuai perintah. Jalankan `python -m app.pipeline --help` untuk melihat perintah yang tersedia.
 
 Python >=3.11:
 

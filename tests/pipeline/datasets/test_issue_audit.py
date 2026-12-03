@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from app.database.connection import connect
 from app.database.datasets import dataset_activity, dataset_months
-from app.pipeline.__main__ import main
+from app.pipeline.cli.main import main
 from app.pipeline.code_analysis.git_history import ingest_history
 from app.pipeline.code_analysis.snapshot_metrics import store_metrics
 from app.pipeline.datasets.issue_audit import IssueAuditError, read_issue_audits
@@ -125,7 +125,7 @@ class IssueAuditTests(unittest.TestCase):
         for path in audit_paths:
             args.extend(("--issue-audit", str(path)))
         output = io.StringIO()
-        with patch("app.pipeline.__main__.load_environment"), redirect_stdout(output):
+        with patch("app.pipeline.cli.main.load_environment"), redirect_stdout(output):
             status = main(args)
         self.assertEqual(status, 0)
         return json.loads(output.getvalue())

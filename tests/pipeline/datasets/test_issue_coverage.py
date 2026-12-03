@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from app.pipeline.__main__ import main
+from app.pipeline.cli.main import main
 from app.pipeline.code_analysis.snapshot_metrics import store_metrics
 from app.pipeline.datasets.issue_coverage import IssueCoverageError, read_issue_coverage
 from tests.pipeline.datasets import dataset_support as fixture

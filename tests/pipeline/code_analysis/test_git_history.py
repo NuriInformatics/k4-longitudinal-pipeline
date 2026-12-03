@@ -14,7 +14,7 @@ from app.config import load_study
 from app.database.code_analysis import git_history as history_repo
 from app.database.connection import connect
 from app.helpers import env
-from app.pipeline.__main__ import main
+from app.pipeline.cli.main import main
 from app.pipeline.code_analysis.git_history import ingest_history
 from app.pipeline.runs.runner import WorkerBusy, execute
 from app.pipeline.runs.runs import create_run
@@ -179,7 +179,7 @@ class GitHistoryIngestionTests(LocalGitFixture):
     def _run_cli(self):
         output, errors = io.StringIO(), io.StringIO()
         with (
-            patch("app.pipeline.__main__.load_environment"),
+            patch("app.pipeline.cli.main.load_environment"),
             redirect_stdout(output),
             redirect_stderr(errors),
         ):

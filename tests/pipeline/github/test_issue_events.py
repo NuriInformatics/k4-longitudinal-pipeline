@@ -11,7 +11,7 @@ from app.database import raw as raw_repo
 from app.database.connection import connect
 from app.helpers import constants, env
 from app.ingestion.transport.github import GitHubError
-from app.pipeline.__main__ import main
+from app.pipeline.cli.main import main
 from app.pipeline.runs.runner import execute
 from app.pipeline.runs.runs import MissingIssueBaseline, create_run, status
 from tests.pipeline.support import (
@@ -144,7 +144,7 @@ class IssueEventTests(unittest.TestCase):
         output = io.StringIO()
         errors = io.StringIO()
         with (
-            patch("app.pipeline.__main__.load_environment"),
+            patch("app.pipeline.cli.main.load_environment"),
             redirect_stdout(output),
             redirect_stderr(errors),
         ):

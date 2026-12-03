@@ -10,7 +10,7 @@ from app.database import pipeline as pipeline_repo
 from app.database.connection import connect
 from app.helpers import constants, env
 from app.ingestion.pulls.pull_requests import parse_pull_requests
-from app.pipeline.__main__ import main
+from app.pipeline.cli.main import main
 from app.pipeline.runs.runner import InjectedFailure, execute
 from app.pipeline.runs.runs import create_run, status
 from tests.pipeline.support import (
@@ -85,7 +85,7 @@ class PullRequestIngestionTests(unittest.TestCase):
         study = load_study().model_copy(update={"repositories": [REPOSITORY]})
         with (
             patch("app.pipeline.runs.runs.load_study", return_value=study),
-            patch("app.pipeline.__main__.load_environment"),
+            patch("app.pipeline.cli.main.load_environment"),
             patch.dict(os.environ, {env.GITHUB_TOKEN: DUMMY_TOKEN}),
             patch("requests.Session.get") as get,
         ):

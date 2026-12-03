@@ -9,7 +9,7 @@ from app.config import load_study
 from app.database import raw as raw_repo
 from app.database.connection import connect
 from app.helpers import constants, env
-from app.pipeline.__main__ import main
+from app.pipeline.cli.main import main
 from app.pipeline.runs.runner import InjectedFailure, execute
 from app.pipeline.runs.runs import InvalidSelection, create_run, status
 from tests.pipeline.support import (
@@ -34,7 +34,7 @@ class EventReconciliationTests(unittest.TestCase):
         study = load_study().model_copy(update={"repositories": [REPOSITORY]})
         with (
             patch("app.pipeline.runs.runs.load_study", return_value=study),
-            patch("app.pipeline.__main__.load_environment"),
+            patch("app.pipeline.cli.main.load_environment"),
             patch.dict(os.environ, {env.GITHUB_TOKEN: DUMMY_TOKEN}),
             patch("requests.Session.get") as get,
         ):

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from app.code_analysis import metrics
 from app.code_analysis.churn import measure_churn
-from app.pipeline import __main__ as cli
+from app.pipeline.cli import main as cli
 from tests.code_analysis import support
 
 
