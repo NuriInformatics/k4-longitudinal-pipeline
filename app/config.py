@@ -11,6 +11,11 @@ from app.helpers import env
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_STUDY_CONFIG = ROOT / "config" / "study.toml"
+BUG_REPORT_LABEL_CONFIG = ROOT / "config" / "bug-report-labels.toml"
+
+
+class BugLabelConfigError(ValueError):
+    pass
 
 
 class Study(BaseModel):
@@ -92,3 +97,33 @@ def load_study() -> Study:
     path = Path(os.environ.get(env.STUDY_CONFIG, str(DEFAULT_STUDY_CONFIG)))
     with path.open("rb") as stream:
         return Study.model_validate(tomllib.load(stream))
+
+
+def load_bug_report_labels(repository: str) -> tuple[str, ...]:
+    try:
+        with BUG_REPORT_LABEL_CONFIG.open("rb") as stream:
+            config = tomllib.load(stream)
+    except (OSError, ValueError) as error:
+        raise BugLabelConfigError(
+            "Cannot read config/bug-report-labels.toml"
+        ) from error
+
+    rules = config.get("bug_report_labels")
+    if set(config) != {"bug_report_labels"} or not isinstance(rules, dict):
+        raise BugLabelConfigError("Expected one [bug_report_labels] table")
+    for repo, labels in rules.items():
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*/[a-z0-9_.-]+", repo) or repo.split(
+            "/"
+        )[1] in {".", ".."}:
+            raise BugLabelConfigError(f"Invalid repository in label rules: {repo!r}")
+        if (
+            not isinstance(labels, list)
+            or not labels
+            or any(
+                not isinstance(label, str) or not label.strip() or "\x00" in label
+                for label in labels
+            )
+            or len(set(labels)) != len(labels)
+        ):
+            raise BugLabelConfigError(f"Invalid bug-report labels for {repo}")
+    return tuple(sorted(rules.get(repository.lower(), ())))

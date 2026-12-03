@@ -1,4 +1,7 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from app.database import dataset_activity, dataset_months
 from app.database.connection import connect
@@ -34,8 +37,10 @@ class DatasetMonthTests(unittest.TestCase):
         next_id = fixture.ingest("incremental", [updated, new_issue, unrelated])
         second = self._build_version()
 
-        self._assert_months(first, [1, 0], [1, 0], [str(initial_id)])
-        self._assert_months(second, [1, 2], [0, 1], [str(initial_id), str(next_id)])
+        self._assert_months(first, [1, 0], [1, 0], [str(initial_id)], ["bug"])
+        self._assert_months(
+            second, [1, 2], [0, 1], [str(initial_id), str(next_id)], ["bug"]
+        )
         with connect() as db:
             db.execute("SET LOCAL TIME ZONE 'Pacific/Honolulu'")
             old_id = first["dataset_version_id"]
@@ -51,6 +56,33 @@ class DatasetMonthTests(unittest.TestCase):
             )
         key = str(issue["id"])
         self.assertNotEqual(old_sources[key], new_sources[key])
+
+    def test_configured_names_match_any_once_and_are_frozen_per_version(self):
+        date = "2023-02-01T00:00:00Z"
+        kind = {"id": 890020, "name": "kind/bug"}
+        emoji = {"id": 890021, "name": "🐛  bug"}
+        wrong_space = {"id": 890022, "name": "🐛 bug"}
+        wrong_case = {"id": 890023, "name": "Kind/bug"}
+        issues = [
+            fixture.issue(5, date) | {"labels": [kind, emoji]},
+            fixture.issue(6, date) | {"state": "closed", "labels": [emoji]},
+            fixture.issue(7, date) | {"labels": [wrong_space, wrong_case]},
+            fixture.issue(8, date) | {"pull_request": {}, "labels": [kind]},
+        ]
+        run_id = str(fixture.ingest("initial", issues))
+        path = Path(self.enterContext(TemporaryDirectory())) / "labels.toml"
+        fixture_rule = f'"{fixture.REPOSITORY}" = ["🐛  bug", "kind/bug"]\n'
+        with patch("app.config.BUG_REPORT_LABEL_CONFIG", path):
+            path.write_text("[bug_report_labels]\n" + fixture_rule)
+            matched = self._build_version()
+            path.write_text("[bug_report_labels]\n")
+            unmapped = self._build_version()
+
+        self._assert_months(matched, [0, 3], [0, 2], [run_id], ["kind/bug", "🐛  bug"])
+        self._assert_months(unmapped, [0, 3], [None, None], [run_id], None)
+        with connect() as db:
+            rows = dataset_months.read_months(db, matched["dataset_version_id"])
+        self.assertEqual(rows, matched["code_features"])
 
     def test_freezes_observed_closes_and_pull_lifecycle(self):
         issue = fixture.issue(20, "2023-06-01T00:00:00Z")
@@ -105,11 +137,16 @@ class DatasetMonthTests(unittest.TestCase):
     def _build_version(self):
         return store_metrics(fixture.REPOSITORY, self.path, fixture.REF, versioned=True)
 
-    def _assert_months(self, result, observed, bug_labeled, run_ids):
+    def _assert_months(self, result, observed, bug_labeled, run_ids, names):
         manifest = result["input_manifest"]["issue_input"]
         runs = manifest["runs_with_processed_pages"]
         self.assertEqual([row["id"] for row in runs], run_ids)
-        self.assertEqual(manifest["bug_label_rule"]["name"], "bug")
+        if names is None:
+            self.assertNotIn("bug_label_rule", manifest)
+        else:
+            rule = manifest["bug_label_rule"]
+            self.assertEqual(rule["names"], names)
+            self.assertRegex(rule["sha256"], r"^[0-9a-f]{64}$")
         self.assertTrue(all(row["processed_pages"] == 1 for row in runs))
         rows = result["code_features"][:2]
         self.assertEqual([row["issue_coverage"] for row in rows], ["unverified"] * 2)

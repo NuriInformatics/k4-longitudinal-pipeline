@@ -7,7 +7,7 @@ from app.code_analysis.churn import measure_churn
 from app.code_analysis.git import GitHistoryError
 from app.code_analysis.metrics import MetricsError, measure_metrics
 from app.code_analysis.snapshots import plan_snapshots
-from app.config import load_environment, load_study
+from app.config import BugLabelConfigError, load_environment, load_study
 from app.database.connection import migrate
 from app.helpers import constants
 from app.helpers.output import print_error, print_json
@@ -147,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Run ID: {run_id}", file=sys.stderr, flush=True)
             result = execute(run_id, args.max_pages, args.fail_after_raw)
     except (
+        BugLabelConfigError,
         GitHistoryError,
         GitHubError,
         InjectedFailure,

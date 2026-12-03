@@ -1,3 +1,5 @@
+import hashlib
+import json
 from uuid import UUID
 
 from psycopg import Connection
@@ -11,7 +13,7 @@ from app.database import git_history as history_repo
 from app.pipeline.issue_audit import IssueAudit, IssueAuditError, verify_issue_audit
 from app.pipeline.studies import store_study
 
-_TRANSFORM_VERSION = "pilot-month-v3"
+_TRANSFORM_VERSION = "pilot-month-v4"
 _SELECTION_RULE = "first-parent-before-next-month-utc-v1"
 
 
@@ -22,10 +24,9 @@ def build_version(
     plan: dict,
     churn: list[dict],
     audits: tuple[IssueAudit, ...],
+    bug_labels: tuple[str, ...],
 ) -> dict:
-    repository = plan["repository"]
     audit_months = _audit_months(plan, audits)
-    bug_label = "bug" if repository.lower() == "elysiajs/elysia" else None
     with db.transaction():
         activity_repo.lock_feature_build(db)
         study_id = store_study(db, study)
@@ -33,13 +34,13 @@ def build_version(
             db, study_id, repository_id, plan["ref"], plan["tip_sha"]
         )
         scan_id = None if scan is None else scan["id"]
-        manifest = _manifest(db, study_id, plan, bug_label, scan_id)
+        manifest = _manifest(db, study_id, plan, bug_labels, scan_id)
         if audit_months:
             manifest["issue_input"]["audited_months"] = sorted(audit_months)
         version_id = snapshots_repo.insert_version(
             db, study_id, _TRANSFORM_VERSION, manifest, scan_id
         )
-        _freeze_inputs(db, version_id, study_id, repository_id, plan, churn, bug_label)
+        _freeze_inputs(db, version_id, study_id, repository_id, plan, churn, bug_labels)
         for month, audit in audit_months.items():
             _store_audit(
                 db,
@@ -60,7 +61,7 @@ def build_version(
     }
 
 
-def _freeze_inputs(db, version_id, study_id, repository_id, plan, churn, bug_label):
+def _freeze_inputs(db, version_id, study_id, repository_id, plan, churn, bug_labels):
     repository = plan["repository"]
     snapshots_repo.insert_snapshots(
         db,
@@ -71,12 +72,12 @@ def _freeze_inputs(db, version_id, study_id, repository_id, plan, churn, bug_lab
         plan["snapshot_metrics"],
     )
     months_repo.insert_churn(db, version_id, repository_id, churn)
-    months_repo.freeze_issue_inputs(db, version_id, study_id, repository, bug_label)
+    months_repo.freeze_issue_inputs(db, version_id, study_id, repository, bug_labels)
     activity_repo.freeze_issue_closes(db, version_id, study_id, repository)
     activity_repo.freeze_pulls(db, version_id, study_id, repository_id, repository)
 
 
-def _manifest(db, study_id, plan, bug_label, scan_id):
+def _manifest(db, study_id, plan, bug_labels, scan_id):
     manifest = {
         key: plan[key]
         for key in (
@@ -101,11 +102,16 @@ def _manifest(db, study_id, plan, bug_label, scan_id):
         manifest[key] = months_repo.input_manifest(
             db, study_id, plan["repository"], resource
         )
-    if bug_label is not None:
-        manifest["issue_input"]["bug_label_rule"] = {
-            "version": 1,
-            "name": bug_label,
-            "basis": "exact-name-in-frozen-issue-observation",
+    if bug_labels:
+        rule = {
+            "version": 2,
+            "names": list(bug_labels),
+            "basis": "any-exact-name-in-frozen-issue-observation",
+        }
+        manifest["issue_input"]["bug_label_rule"] = rule | {
+            "sha256": hashlib.sha256(
+                json.dumps(rule, sort_keys=True).encode()
+            ).hexdigest()
         }
     return manifest
 

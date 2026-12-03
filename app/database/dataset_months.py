@@ -2,7 +2,6 @@ from uuid import UUID
 
 from psycopg import Connection
 from psycopg.rows import DictRow
-from psycopg.types.json import Jsonb
 
 
 def insert_churn(
@@ -57,7 +56,7 @@ def freeze_issue_inputs(
     version_id: UUID,
     study_id: UUID,
     repository: str,
-    bug_label: str | None,
+    bug_labels: tuple[str, ...],
 ) -> None:
     db.execute(
         """
@@ -67,8 +66,13 @@ def freeze_issue_inputs(
         )
         SELECT snapshot.dataset_version_id, issue.repository_id, snapshot.month,
                issue.id, issue.source_response_id,
-               CASE WHEN jsonb_typeof(issue.labels) = 'array'
-                   THEN issue.labels @> %(label)s::jsonb
+               CASE WHEN %(labels)s::text[] IS NOT NULL
+                         AND jsonb_typeof(issue.labels) = 'array'
+                    THEN EXISTS (
+                        SELECT 1
+                        FROM unnest(%(labels)s::text[]) AS label(name)
+                        WHERE issue.labels @> jsonb_build_array(jsonb_build_object('name', label.name))
+                    )
                END
         FROM analytics.snapshots AS snapshot
         JOIN operational.issues AS issue ON issue.repository_id = snapshot.repository_id
@@ -85,7 +89,7 @@ def freeze_issue_inputs(
             "version_id": version_id,
             "study_id": study_id,
             "repository": repository,
-            "label": None if bug_label is None else Jsonb([{"name": bug_label}]),
+            "labels": list(bug_labels) or None,
         },
     )
 

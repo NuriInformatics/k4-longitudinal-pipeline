@@ -8,7 +8,7 @@ from psycopg.rows import DictRow
 
 from app.code_analysis import git, metrics
 from app.code_analysis.churn import monthly_churn
-from app.config import load_study
+from app.config import load_bug_report_labels, load_study
 from app.database import git_history as history_repo
 from app.database import operational
 from app.database import pipeline as pipeline_repo
@@ -29,6 +29,7 @@ def store_metrics(
 ) -> dict:
     study = load_study()
     git_dir, pathspecs, plan = metrics.prepare_metrics(study, repository, path, ref)
+    bug_labels = load_bug_report_labels(plan["repository"]) if versioned else ()
     configuration = _configuration(plan, pathspecs)
     fingerprint = hashlib.sha256(
         json.dumps(configuration, sort_keys=True).encode()
@@ -49,7 +50,9 @@ def store_metrics(
                 git_dir, history, study.start, study.end_exclusive, pathspecs
             )
             result.update(
-                build_version(db, study, repository_id, result, churn, audits)
+                build_version(
+                    db, study, repository_id, result, churn, audits, bug_labels
+                )
             )
     return result
 
