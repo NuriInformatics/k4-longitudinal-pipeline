@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from app.helpers import env
-from app.ingestion.github import GitHubError, fetch, next_page
+from app.ingestion.transport.github import GitHubError, fetch, next_page
 
 REPOSITORY = "owner/sample"
 REPOSITORY_ID = 42
@@ -137,7 +137,7 @@ class GitHubTests(unittest.TestCase):
         with (
             patch.dict("os.environ", {env.GITHUB_TOKEN: DUMMY_TOKEN}),
             patch("requests.Session.get", autospec=True) as get,
-            patch("app.ingestion.github.save_response"),
+            patch("app.ingestion.transport.github.save_response"),
         ):
             get.return_value.status_code = 200
             with self.assertRaises(GitHubError):
@@ -171,9 +171,10 @@ class GitHubTests(unittest.TestCase):
             patch.dict("os.environ", {env.GITHUB_TOKEN: DUMMY_TOKEN}),
             patch("requests.Session.get", side_effect=[failure, success]),
             patch(
-                "app.ingestion.github.save_response", side_effect=["first", "second"]
+                "app.ingestion.transport.github.save_response",
+                side_effect=["first", "second"],
             ) as save,
-            patch("app.ingestion.github.time.sleep") as wait,
+            patch("app.ingestion.transport.github.time.sleep") as wait,
         ):
             result, response = fetch(
                 "task", REPOSITORY, ENDPOINT, {}, max_attempts=2, cooldown=cooldown
@@ -207,8 +208,8 @@ class GitHubTests(unittest.TestCase):
         with (
             patch.dict("os.environ", {env.GITHUB_TOKEN: DUMMY_TOKEN}),
             patch("requests.Session.get") as get,
-            patch("app.ingestion.github.save_response") as save,
-            patch("app.ingestion.github.time.sleep") as wait,
+            patch("app.ingestion.transport.github.save_response") as save,
+            patch("app.ingestion.transport.github.time.sleep") as wait,
         ):
             get.return_value = response
             with self.assertRaisesRegex(GitHubError, "HTTP 403"):

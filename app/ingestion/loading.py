@@ -4,22 +4,22 @@ from http import HTTPStatus
 from psycopg import Connection
 from psycopg.rows import DictRow
 
-from app.database import issue_events as event_repo
-from app.database import operational
 from app.database import pipeline as pipeline_repo
-from app.database import pull_request_issue_links as link_repo
-from app.database import pull_requests as pull_repo
 from app.database import raw as raw_repo
-from app.database import releases as release_repo
-from app.database import reviews as review_repo
-from app.database import study_observations as observations_repo
 from app.database.connection import connect
-from app.ingestion.issue_events import parse_issue_events
-from app.ingestion.issue_timeline import parse_link_evidence
-from app.ingestion.pull_requests import parse_pull_requests
-from app.ingestion.release_tags import resolve_tags
-from app.ingestion.releases import parse_releases
-from app.ingestion.reviews import parse_reviews
+from app.database.github import issue_events as event_repo
+from app.database.github import operational
+from app.database.github import pull_request_issue_links as link_repo
+from app.database.github import pull_requests as pull_repo
+from app.database.github import releases as release_repo
+from app.database.github import reviews as review_repo
+from app.database.github import study_observations as observations_repo
+from app.ingestion.issues.issue_events import parse_issue_events
+from app.ingestion.issues.issue_timeline import parse_link_evidence
+from app.ingestion.pulls.pull_requests import parse_pull_requests
+from app.ingestion.pulls.reviews import parse_reviews
+from app.ingestion.releases.release_tags import resolve_tags
+from app.ingestion.releases.releases import parse_releases
 
 
 def load_and_integrate(

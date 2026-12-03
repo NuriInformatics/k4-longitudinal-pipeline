@@ -26,30 +26,27 @@ Churn bukan otomatis perubahan untuk memperbaiki bug. Laporan bug bukan seluruh 
 ```text
 app/
   config.py
-  ingestion/         # GitHub HTTP, persiapan raw, transaksi integrasi
+  helpers/
+  ingestion/         # transport/, issues/, pulls/, releases/
   code_analysis/     # Git, snapshot, churn, metrik
-  database/          # Koneksi, migrasi, dan query per domain
-    operational.py   # Repositori GitHub, akun, issue, label terkini
-    issue_events.py  # Riwayat label, close, reopen
-    pull_requests.py # PR, status merge, SHA dari API
-    reviews.py       # Review, akun reviewer, provenance
-    pipeline.py      # Studi, run, task, checkpoint
-    raw.py           # Respons HTTP mentah
-  pipeline/          # CLI dan alur worker
+  database/          # github/, code_analysis/, datasets/; koneksi dan SQL bersama
+  pipeline/          # __main__.py; runs/, code_analysis/, datasets/
 config/              # Konfigurasi studi dan aturan analisis
 sql/
-  migrations/
-  features/
-  analytics/
+  migrations/        # foundation/, github/, code_analysis/, datasets/
+  analytics/         # Disiapkan untuk query penelitian
 tests/
-  ingestion/
   code_analysis/
-  pipeline/
+  database/
+  ingestion/
+  pipeline/          # runs/, github/, code_analysis/, datasets/
 docs/                # Khusus persiapan/sumber LaTeX; dilacak Git
 data/                # Workspace dan state; diabaikan Git
-artefact/            # Desain, hasil, catatan; diabaikan Git
+artefact/            # Desain, handoff per bulan, laporan per topik; lokal
 Makefile             # make smoke: uji pilot PostgreSQL/GitHub
 ```
+
+`migrate` menemukan file di semua subfolder, lalu menjalankannya menurut nomor global. Identitas dan checksum tetap berdasarkan nama dan isi file, bukan lokasi folder.
 
 ## Status implementasi
 
@@ -63,7 +60,7 @@ Worker memegang satu lock repositori dan satu dari dua slot global. Worker lain 
 
 Worker menyimpan akun pembuka issue dan menormalkan label dari respons issue terbaru. `issue-events` menyimpan `labeled`, `unlabeled`, `closed`, dan `reopened` secara terpisah, dengan ID event, waktu kejadian, aktor jika tersedia, dan referensi raw. Jalankan `migrate` sebelum memakai worker baru; `006_issue_events.sql` juga menambah kolom yang dibaca `status` dan `resume`.
 
-Cakupan pilot **bukan** data historis lengkap. `initial` dan `resume` lulus smoke test GitHub live dengan Hono. Baseline Elysia selesai, lalu incremental live selesai dengan respons kosong. Dua worker live bersamaan pada repo berbeda sudah terverifikasi lewat `pg_locks`. Upsert incremental live nonkosong terverifikasi pada n8n: 43 entri, 42 PR disaring, 1 issue terhubung ke raw incremental. Rollback dan pemulihan Link yang ditolak diuji dengan respons simulasi. Pagination GitHub bukan snapshot konsisten. [Pilot Elysia](artefact/reports/m6-elysia-unified-coverage-2026-12-03.json) menghasilkan satu versi 36 bulan dan 35 pasangan kalender dengan kecocokan ID REST–Search di `analytics.monthly_churn_bug_pairs`. Pilot memakai replay pada PostgreSQL sekali pakai: 1.167 issue publik, 686 berlabel persis `bug`. Hitungan audit eksternal tetap `NULL` tanpa dokumen audit; outcome label bukan hasil audit.
+Cakupan pilot **bukan** data historis lengkap. `initial` dan `resume` lulus smoke test GitHub live dengan Hono. Baseline Elysia selesai, lalu incremental live selesai dengan respons kosong. Dua worker live bersamaan pada repo berbeda sudah terverifikasi lewat `pg_locks`. Upsert incremental live nonkosong terverifikasi pada n8n: 43 entri, 42 PR disaring, 1 issue terhubung ke raw incremental. Rollback dan pemulihan Link yang ditolak diuji dengan respons simulasi. Pagination GitHub bukan snapshot konsisten. [Pilot Elysia](artefact/reports/datasets/m6-elysia-unified-coverage-2026-12-03.json) menghasilkan satu versi 36 bulan dan 35 pasangan kalender dengan kecocokan ID REST–Search di `analytics.monthly_churn_bug_pairs`. Pilot memakai replay pada PostgreSQL sekali pakai: 1.167 issue publik, 686 berlabel persis `bug`. Hitungan audit eksternal tetap `NULL` tanpa dokumen audit; outcome label bukan hasil audit.
 
 ## Menjalankan lokal
 
@@ -256,7 +253,7 @@ Churn adalah jumlah baris ditambah dan dihapus. Setiap commit di jalur first-par
 
 Churn dan metrik snapshot memakai pathspec Git yang sama dari `config/analysis.toml`. Atur `[source_roots]` dan, jika perlu, `[source_exclude_patterns]` per repo tanpa mengubah kode. Scope versi 3 memakai `src/` untuk Elysia dan Hono, `packages/` untuk NestJS, Prisma ORM, dan React Router. Paket yang dikirim, termasuk CLI, adapter, dan helper testing publik, tetap dihitung. Tes internal, contoh, benchmark, dan tooling build yang teridentifikasi dikecualikan. Repo tanpa root khusus memakai filter umum, bukan scope produksi yang terverifikasi.
 
-Untuk `prisma/orm`, pakai `--ref fd479fdcb26b48c6014d13f1c7caee6a2b7e4946`. Commit ini [masuk ke `main` pada 31 Desember 2025](https://github.com/prisma/orm/pull/28976). Riwayat `main` saat itu sekarang berada di `v7` setelah [pertukaran branch](https://github.com/prisma/orm/pull/29826). [Audit Git lokal](artefact/reports/m8-prisma-historical-main-2026-12-03.json) menemukan snapshot first-parent untuk 36/36 bulan; churn dan cakupan issue belum diuji pada pin ini. Issue tetap dihitung di tingkat repo, bukan per branch.
+Untuk `prisma/orm`, pakai `--ref fd479fdcb26b48c6014d13f1c7caee6a2b7e4946`. Commit ini [masuk ke `main` pada 31 Desember 2025](https://github.com/prisma/orm/pull/28976). Riwayat `main` saat itu sekarang berada di `v7` setelah [pertukaran branch](https://github.com/prisma/orm/pull/29826). [Audit Git lokal](artefact/reports/code_analysis/m8-prisma-historical-main-2026-12-03.json) menemukan snapshot first-parent untuk 36/36 bulan; churn dan cakupan issue belum diuji pada pin ini. Issue tetap dihitung di tingkat repo, bukan per branch.
 
 Tanpa commit yang memenuhi syarat untuk snapshot, bulan berstatus `no_eligible_commit` dan churn `NULL`, bukan nol.
 
@@ -298,7 +295,7 @@ Migrasi `020` tidak mengubah raw atau versi dataset lama. Build baru menolak rep
 
 `code-dataset` membaca [registri label laporan bug](config/bug-report-labels.toml), terpisah dari daftar sampel `config/study.toml`. Ingestion tidak berubah: issue open dan closed disimpan tanpa filter label, PR disaring. Setelah itu, `observed_bug_labeled_issues_opened` menghitung setiap issue sekali jika salah satu nama label persis cocok, menurut bulan pembuatan UTC. Judul dan isi issue tidak dipakai. Ini label saat diobservasi, bukan saat issue dibuka. Manifest menyimpan aturan terpilih dan hash; revisi TOML berlaku untuk versi dataset baru.
 
-Repo tanpa aturan atau tanpa input issue menghasilkan `null`. Nol berarti tidak ada kecocokan dalam observasi yang tersedia, bukan tidak ada laporan bug. `issues_opened`, `bug_reports`, dan `next_month_bug_reports` tetap memakai hasil audit eksternal jika tersedia, bukan proxy label. [Bukti pemetaan](artefact/reports/bug-report-label-registry-2026-12-03.md) tersedia di catatan lokal.
+Repo tanpa aturan atau tanpa input issue menghasilkan `null`. Nol berarti tidak ada kecocokan dalam observasi yang tersedia, bukan tidak ada laporan bug. `issues_opened`, `bug_reports`, dan `next_month_bug_reports` tetap memakai hasil audit eksternal jika tersedia, bukan proxy label. [Bukti pemetaan](artefact/reports/labels/bug-report-label-registry-2026-12-03.md) tersedia di catatan lokal.
 
 ### Outcome label bulan berikutnya
 
@@ -334,4 +331,4 @@ Dokumen di `artefact/` diabaikan Git, sehingga tautan hanya tersedia jika folder
 
 ## Langkah berikutnya
 
-`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Elysia adalah pilot pengembangan; React Router memakai pipeline yang sama untuk uji terbatas lintas repo. `code-dataset` menyimpan snapshot, churn, dan observasi issue per versi. Berikutnya: siapkan scope sumber dan verifikasi ID issue untuk repo lain sebelum eksekusi lintas repo. Audit manual tetap terpisah. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.
+`resume` setelah restart PostgreSQL saat run `paused`, dua worker live bersamaan, cooldown bersama, serta incremental kosong dan nonkosong sudah terverifikasi. Lock lepas setelah proses pemegang lock dibunuh diuji simulasi. M4 menambah event issue. Rekonsiliasi issue terpilih sudah diuji. [Audit sampel empat repo](artefact/reports/github/m4-audit.md#sampel-rekonsiliasi-dan-biaya-request) mengukur biaya request dan mencocokkan ID event antar-endpoint. Backfill penuh menunggu daftar issue lokal dan kuota. Ingestion PR, review terpilih, referensi PR–issue, serta release dan resolusi tag sudah lulus uji live terbatas. Elysia adalah pilot pengembangan; React Router memakai pipeline yang sama untuk uji terbatas lintas repo. `code-dataset` menyimpan snapshot, churn, dan observasi issue per versi. Berikutnya: siapkan scope sumber dan verifikasi ID issue untuk repo lain sebelum eksekusi lintas repo. Audit manual tetap terpisah. Observasi kontributor API tetap di M4. Baca [catatan proyek](artefact/README.md) untuk roadmap dan hasil pilot.

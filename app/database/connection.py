@@ -1,3 +1,4 @@
+import re
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
@@ -16,8 +17,24 @@ def connect(*, autocommit: bool = False):
         yield connection
 
 
+def _migration_paths(directory: Path) -> list[Path]:
+    paths = {}
+    for path in directory.rglob("*.sql"):
+        match = re.fullmatch(r"([0-9]+)_.+\.sql", path.name)
+        if not match:
+            raise ValueError(f"Invalid migration filename: {path.name}")
+        number = int(match[1])
+        if number in paths:
+            raise ValueError(f"Duplicate migration number: {number}")
+        paths[number] = path
+    if not paths:
+        raise ValueError(f"No SQL migrations found in {directory}")
+    return [paths[number] for number in sorted(paths)]
+
+
 # Serialize migrations and reject changes to migration files already applied.
 def migrate(directory: Path | None = None) -> list[str]:
+    paths = _migration_paths(directory or ROOT / "sql/migrations")
     applied = []
 
     with connect() as db:
@@ -33,8 +50,7 @@ def migrate(directory: Path | None = None) -> list[str]:
             """
         )
 
-        migration_directory = directory or ROOT / "sql/migrations"
-        for path in sorted(migration_directory.glob("*.sql")):
+        for path in paths:
             content = path.read_bytes()
             checksum = sha256(content).hexdigest()
             previous = db.execute(

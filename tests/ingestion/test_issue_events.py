@@ -1,7 +1,7 @@
 import unittest
 from datetime import UTC, datetime
 
-from app.ingestion.issue_events import parse_issue_events
+from app.ingestion.issues.issue_events import parse_issue_events
 
 
 class IssueEventParsingTests(unittest.TestCase):

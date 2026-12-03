@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from app.database.operational import require_repository_id
+from app.database.github.operational import require_repository_id
 
 
 class RepositoryLookupTests(unittest.TestCase):

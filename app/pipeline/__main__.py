@@ -12,20 +12,20 @@ from app.config import BugLabelConfigError, load_environment, load_study
 from app.database.connection import migrate
 from app.helpers import constants
 from app.helpers.output import print_error, print_json
-from app.ingestion.github import GitHubError
-from app.pipeline.git_history import ingest_history
-from app.pipeline.issue_audit import IssueAuditError, read_issue_audits
-from app.pipeline.issue_coverage import IssueCoverageError, read_issue_coverage
-from app.pipeline.monthly_dataset import StudyObservationError
-from app.pipeline.runner import InjectedFailure, WorkerBusy, execute
-from app.pipeline.runs import (
+from app.ingestion.transport.github import GitHubError
+from app.pipeline.code_analysis.git_history import ingest_history
+from app.pipeline.code_analysis.snapshot_metrics import store_metrics
+from app.pipeline.datasets.issue_audit import IssueAuditError, read_issue_audits
+from app.pipeline.datasets.issue_coverage import IssueCoverageError, read_issue_coverage
+from app.pipeline.datasets.monthly_dataset import StudyObservationError
+from app.pipeline.datasets.verify_issue_coverage import verify_issue_month
+from app.pipeline.runs.runner import InjectedFailure, WorkerBusy, execute
+from app.pipeline.runs.runs import (
     InvalidSelection,
     MissingIssueBaseline,
     create_run,
     status,
 )
-from app.pipeline.snapshot_metrics import store_metrics
-from app.pipeline.verify_issue_coverage import verify_issue_month
 
 
 def _build_parser() -> argparse.ArgumentParser:
