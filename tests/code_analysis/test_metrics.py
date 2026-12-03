@@ -86,6 +86,38 @@ class MetricsTests(unittest.TestCase):
         files = result["snapshot_metrics"][result["tip_sha"]]["files"]
         self.assertEqual([row["path"] for row in files], expected)
 
+    def test_prisma_scope_keeps_shipped_helpers_not_repository_tooling(self):
+        repository = "prisma/orm"
+        support.git_command(
+            self.path, "remote", "set-url", "origin", f"https://github.com/{repository}"
+        )
+        expected = [
+            "packages/client/src/scripts/default-index.ts",
+            "packages/engines/src/scripts/postinstall.ts",
+            "packages/pg-worker/helpers/buffer.ts",
+        ]
+        for path in expected + [
+            "helpers/repository.ts",
+            "packages/bundle-size/calculate.ts",
+            "packages/client/fixtures/blog/main.ts",
+            "packages/client/helpers/build.ts",
+            "packages/client/helpers/functional-test/run-tests.ts",
+            "packages/client-engine-runtime/bench/interpreter.bench.ts",
+            "packages/integration-tests/src/index.ts",
+            "packages/query-plan-executor/examples/server.ts",
+            "packages/type-benchmark-tests/basic/client-options.bench.ts",
+        ]:
+            self._write(path, "const value = 1;\n")
+        support.commit(
+            self.path, "Package and repository tooling fixture", "2023-01-01"
+        )
+        churn = measure_churn(repository, self.path, self.ref)
+        with patch.object(metrics, "_analyze", side_effect=_fixture_analyze):
+            result = metrics.measure_metrics(repository, self.path, self.ref)
+        files = result["snapshot_metrics"][result["tip_sha"]]["files"]
+        self.assertEqual([row["path"] for row in files], expected)
+        self.assertEqual(churn["months"][0]["churn"], len(expected))
+
     def test_empty_zero_and_partial_are_distinct(self):
         self._write("example/excluded.ts", "const demo = 1;\n")
         support.commit(self.path, "Outside scope", "2023-01-01")

@@ -1,11 +1,36 @@
-source_scope_version = 2
+source_scope_version = 3
 include_extensions = [".ts", ".tsx"]
 exclude_directories = ["node_modules", "vendor", "dist", "build", "coverage", "__tests__", "tests", "test"]
 exclude_patterns = ["*.d.ts", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx"]
 
 [source_roots]
 "elysiajs/elysia" = ["src"]
+"honojs/hono" = ["src"]
+"nestjs/nest" = ["packages"]
+"prisma/orm" = ["packages"]
 "remix-run/react-router" = ["packages"]
 
 [source_exclude_patterns]
+"honojs/hono" = ["src/test-utils/**"]
+"prisma/orm" = [
+    "packages/*/helpers/build.ts",
+    "packages/*/helpers/copy-prisma-client.ts",
+    "packages/*/helpers/functional-test/**",
+    "packages/*/helpers/generator-test/**",
+    "packages/*/helpers/memory-tests.ts",
+    "packages/*/helpers/new-test/**",
+    "packages/*/helpers/run-tests.ts",
+    "packages/bundle-size/**",
+    "packages/integration-tests/**",
+    "packages/type-benchmark-tests/**",
+    "packages/fetch-engine/scripts/test.ts",
+    "packages/migrate/prisma.config.ts",
+    "bench/**",
+    "examples/**",
+    "fixtures/**",
+    "test-utils/**",
+    "test-utils.ts",
+    "vitest.config.ts",
+    "vitest.setup.ts",
+]
 "remix-run/react-router" = ["*-test.ts", "*-test.tsx", "tsup.config*.ts", "copy-template.ts"]
