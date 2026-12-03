@@ -6,7 +6,7 @@ Pipeline untuk mempelajari hubungan perubahan source TypeScript dengan laporan b
 
 - Sampel saat ini: `honojs/hono`, `elysiajs/elysia`, `prisma/orm`, `nestjs/nest`, dan `remix-run/react-router`. Elysia tetap repo pilot; cakupan repo lain belum diverifikasi.
 - Periode bersama: Januari 2023–Desember 2025, UTC.
-- Riwayat kode mengikuti branch default GitHub: `main` untuk Hono, Elysia, Prisma ORM, dan React Router; `master` untuk NestJS. Pin SHA dari branch itu lewat `--ref` agar run dapat diulang. Jangan beralih ke branch rilis untuk mengisi bulan yang kosong.
+- Riwayat kode mengikuti branch utama **pada akhir periode studi**, bukan otomatis branch default GitHub hari ini. Pin SHA yang mewakili riwayat tersebut lewat `--ref` agar run dapat diulang. Nama branch sekarang hanya petunjuk untuk menemukan commit; jangan menyambung lini kode yang berbeda untuk mengisi bulan kosong.
 - Python CLI + `requests` untuk GitHub + psycopg/PostgreSQL + Git/static analysis + Podman.
 - Respons mentah disimpan di PostgreSQL, bukan object storage.
 - Ringkasan repo–bulan pilot tersedia di `analytics.repository_month_features`. `code-dataset` membuat versi baru dan me-refresh materialized view. API baca belum dibuat.
@@ -256,7 +256,9 @@ Churn adalah jumlah baris ditambah dan dihapus. Setiap commit di jalur first-par
 
 Churn dan metrik snapshot memakai pathspec Git yang sama dari `config/analysis.toml`. Atur `[source_roots]` dan, jika perlu, `[source_exclude_patterns]` per repo tanpa mengubah kode. Scope versi 3 memakai `src/` untuk Elysia dan Hono, `packages/` untuk NestJS, Prisma ORM, dan React Router. Paket yang dikirim, termasuk CLI, adapter, dan helper testing publik, tetap dihitung. Tes internal, contoh, benchmark, dan tooling build yang teridentifikasi dikecualikan. Repo tanpa root khusus memakai filter umum, bukan scope produksi yang terverifikasi.
 
-Prisma mengikuti `main`; `v7` bukan input studi. [Audit awal riwayat](artefact/reports/m4-prisma-trees.json) menemukan lini kode berbeda di `main`. Bulan tanpa commit yang memenuhi syarat pada rantai first-parent berstatus `no_eligible_commit`, dengan churn `NULL`, bukan nol. Issue tetap dihitung di tingkat repo, bukan per branch.
+Untuk `prisma/orm`, pakai `--ref fd479fdcb26b48c6014d13f1c7caee6a2b7e4946`. Commit ini [masuk ke `main` pada 31 Desember 2025](https://github.com/prisma/orm/pull/28976). Riwayat `main` saat itu sekarang berada di `v7` setelah [pertukaran branch](https://github.com/prisma/orm/pull/29826). [Audit Git lokal](artefact/reports/m8-prisma-historical-main-2026-12-03.json) menemukan snapshot first-parent untuk 36/36 bulan; churn dan cakupan issue belum diuji pada pin ini. Issue tetap dihitung di tingkat repo, bukan per branch.
+
+Tanpa commit yang memenuhi syarat untuk snapshot, bulan berstatus `no_eligible_commit` dan churn `NULL`, bukan nol.
 
 Filter diterapkan sebelum deteksi rename 50%. Rename tanpa edit dalam scope tidak menambah churn; file yang masuk atau keluar scope dihitung sebagai penambahan atau penghapusan. Bulan dengan binary atau diff gagal berstatus `partial` dan churn `null`, bukan nol. JSON mencatat SHA tip, versi Git, versi scope, root, dan hash konfigurasi. Tidak ada checkout, akses DB, atau request API.
 
