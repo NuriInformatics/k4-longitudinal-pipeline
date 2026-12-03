@@ -1,7 +1,11 @@
-source_scope_version = 1
+source_scope_version = 2
 include_extensions = [".ts", ".tsx"]
 exclude_directories = ["node_modules", "vendor", "dist", "build", "coverage", "__tests__", "tests", "test"]
 exclude_patterns = ["*.d.ts", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx"]
 
 [source_roots]
 "elysiajs/elysia" = ["src"]
+"remix-run/react-router" = ["packages"]
+
+[source_exclude_patterns]
+"remix-run/react-router" = ["*-test.ts", "*-test.tsx", "tsup.config*.ts", "copy-template.ts"]

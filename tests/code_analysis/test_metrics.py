@@ -54,6 +54,38 @@ class MetricsTests(unittest.TestCase):
             ["src/moved.ts", "src/nested/view.tsx", "src/real.ts"],
         )
 
+    def test_second_repository_uses_configured_package_scope(self):
+        repository = "remix-run/react-router"
+        support.git_command(
+            self.path, "remote", "set-url", "origin", f"https://github.com/{repository}"
+        )
+        expected = [
+            "packages/react-router/lib/router.ts",
+            "packages/react-router/lib/routes-test-stub.tsx",
+            "packages/router/router.ts",
+        ]
+        for path in expected + [
+            "examples/demo.ts",
+            "integration/runner.ts",
+            "playground/app.tsx",
+            "packages/react-router/__tests__/runner.ts",
+            "packages/react-router-dev/vite/combine-urls-test.ts",
+            "packages/react-router/tsup.config.rsc.ts",
+            "packages/create-react-router/copy-template.ts",
+        ]:
+            self._write(path, "const value = 1;\n")
+        support.commit(self.path, "Package sources and test fixture", "2023-01-01")
+        churn = measure_churn(repository, self.path, self.ref)
+        with patch.object(metrics, "_analyze", side_effect=_fixture_analyze):
+            result = metrics.measure_metrics(repository, self.path, self.ref)
+        self.assertEqual(churn["source_roots"], ["packages"])
+        self.assertEqual(churn["months"][0]["churn"], len(expected))
+        self.assertEqual(
+            result["analysis_config_sha256"], churn["analysis_config_sha256"]
+        )
+        files = result["snapshot_metrics"][result["tip_sha"]]["files"]
+        self.assertEqual([row["path"] for row in files], expected)
+
     def test_empty_zero_and_partial_are_distinct(self):
         self._write("example/excluded.ts", "const demo = 1;\n")
         support.commit(self.path, "Outside scope", "2023-01-01")
