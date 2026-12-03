@@ -9,6 +9,8 @@ dist/
 !.env.example
 .coverage
 .pytest_cache/
+/.ruff_cache/
+/.claude/worktrees/
 data/
 artefact/
 # Sumber LaTeX tetap dilacak; abaikan hasil kompilasi.
