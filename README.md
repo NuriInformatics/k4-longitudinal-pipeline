@@ -1,6 +1,6 @@
-# GitHub Longitudinal Dataset
+# K4 Longitudinal Pipeline
 
-Pipeline untuk mempelajari hubungan perubahan source TypeScript dengan laporan bug bulan berikutnya.
+Proyek Kelompok 4. Pipeline untuk mempelajari hubungan perubahan source TypeScript dengan laporan bug bulan berikutnya.
 
 ## Konfigurasi penelitian
 
