@@ -295,7 +295,16 @@ Repo tanpa aturan atau tanpa input issue menghasilkan `null`. Nol berarti tidak 
 
 ### Outcome label bulan berikutnya
 
-Tambahkan `--issue-coverage bulan.json` untuk setiap bulan yang sudah dicocokkan dengan daftar issue publik pembanding. Bentuk file:
+Setelah REST issue terintegrasi, gunakan konfigurasi studi dan DB yang sama untuk mencocokkan ID per bulan dengan GitHub Search:
+
+```bash
+.venv/bin/python -m app.pipeline verify-issue-coverage \
+  --repo elysiajs/elysia --month 2024-02-01 > cakupan-2024-02.json
+```
+
+Output JSON hanya ditulis ke stdout jika himpunan ID sama. Periksa exit code sebelum memakai file; shell dapat membuat file kosong saat perintah gagal. Respons Search tidak lengkap, duplikat, perbedaan ID, kegagalan API, dan hasil di atas batas 1.000 tidak diterima. Search hanya pembanding, bukan pengganti ingestion REST, dan pencocokan bukan bukti sensus historis.
+
+Tambahkan `--issue-coverage cakupan-2024-02.json` pada `code-dataset`; ulangi opsi untuk bulan lain. Bentuk file:
 
 ```json
 {

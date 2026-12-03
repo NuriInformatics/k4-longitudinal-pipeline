@@ -1,9 +1,10 @@
 import json
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from app.pipeline.__main__ import main
 from app.pipeline.issue_coverage import IssueCoverageError, read_issue_coverage
@@ -69,6 +70,35 @@ class IssueCoverageTests(unittest.TestCase):
             result["input_manifest"]["issue_input"]["issue_ids_verified_months"],
             ["2023-02-01", "2023-03-01"],
         )
+
+    def test_verify_cli_emits_coverage_only_for_equal_ids(self):
+        fixture.prepare_repository(self)
+        issue = fixture.issue(81, "2023-02-01T00:00:00Z")
+        fixture.ingest("initial", [issue])
+        args = [
+            "verify-issue-coverage",
+            "--repo",
+            fixture.REPOSITORY,
+            "--month",
+            "2023-02-01",
+        ]
+        target = "app.pipeline.verify_issue_coverage.search_issue_ids"
+        with (
+            patch(target, return_value={issue["id"]}) as search,
+            redirect_stdout(StringIO()) as out,
+        ):
+            self.assertEqual(main(args), 0)
+        self.assertEqual(json.loads(out.getvalue())["issue_ids"], [issue["id"]])
+        self.assertEqual(search.call_args.args[0], fixture.REPOSITORY)
+
+        with (
+            patch(target, return_value={issue["id"] + 1}),
+            redirect_stdout(StringIO()) as out,
+            redirect_stderr(StringIO()) as err,
+        ):
+            self.assertEqual(main(args), 1)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("REST-only=1, Search-only=1", err.getvalue())
 
     def _coverage(self, root, month, ids):
         path = root / f"{month}.json"

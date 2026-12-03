@@ -63,10 +63,17 @@ def store_study(db: Connection[DictRow], fingerprint: str, definition: dict) -> 
         """,
         (str(uuid4()), fingerprint, Jsonb(definition)),
     )
-    return db.execute(
+    study_id = find_study_id(db, fingerprint)
+    assert study_id is not None
+    return study_id
+
+
+def find_study_id(db: Connection[DictRow], fingerprint: str) -> UUID | None:
+    row = db.execute(
         "SELECT id FROM analytics.studies WHERE config_hash = %s",
         (fingerprint,),
-    ).fetchone()["id"]
+    ).fetchone()
+    return row["id"] if row else None
 
 
 def latest_completed_issue_run_start(

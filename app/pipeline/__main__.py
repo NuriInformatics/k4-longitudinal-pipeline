@@ -1,5 +1,6 @@
 import argparse
 import sys
+from datetime import date
 from pathlib import Path
 from uuid import UUID
 
@@ -24,6 +25,7 @@ from app.pipeline.runs import (
     status,
 )
 from app.pipeline.snapshot_metrics import store_metrics
+from app.pipeline.verify_issue_coverage import verify_issue_month
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -31,6 +33,13 @@ def _build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("validate")
     commands.add_parser("migrate")
+    verify = commands.add_parser(
+        "verify-issue-coverage", help="Cocokkan ID issue dari REST dan Search per bulan"
+    )
+    verify.add_argument("--repo", required=True)
+    verify.add_argument(
+        "--month", required=True, type=date.fromisoformat, metavar="YYYY-MM-01"
+    )
     initial = commands.add_parser("initial", help="Ingestion pilot satu repositori")
     incremental = commands.add_parser("incremental", help="Sinkronisasi issue terbaru")
     issue_events = commands.add_parser("issue-events", help="Ambil riwayat event issue")
@@ -142,6 +151,8 @@ def main(argv: list[str] | None = None) -> int:
         load_environment()
         if args.command == "migrate":
             result = {"applied": migrate()}
+        elif args.command == "verify-issue-coverage":
+            result = verify_issue_month(args.repo, args.month)
         elif args.command == "status":
             result = status(args.run_id)
         elif args.command == "git-history":

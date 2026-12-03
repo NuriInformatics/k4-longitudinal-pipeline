@@ -27,7 +27,7 @@ def prepare_repository(test):
     study = load_study().model_copy(
         update={"repositories": [REPOSITORY], "title": test.id()}
     )
-    for module in ("runs", "git_history", "snapshot_metrics"):
+    for module in ("runs", "git_history", "snapshot_metrics", "verify_issue_coverage"):
         test.enterContext(
             patch(f"app.pipeline.{module}.load_study", return_value=study)
         )

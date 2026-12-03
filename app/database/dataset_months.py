@@ -1,3 +1,4 @@
+from datetime import date
 from uuid import UUID
 
 from psycopg import Connection
@@ -49,6 +50,21 @@ def input_manifest(
         "coverage_basis": "processed-resource-pages-not-monthly-coverage",
         "runs_with_processed_pages": [row | {"id": str(row["id"])} for row in runs],
     }
+
+
+def study_issue_ids(
+    db: Connection[DictRow], study_id: UUID, repository: str, month: date
+) -> set[int]:
+    rows = db.execute(
+        """
+        SELECT issue_id FROM analytics.study_issues
+        WHERE study_id = %s AND repository = %s
+            AND created_at >= (%s::timestamp AT TIME ZONE 'UTC')
+            AND created_at < ((%s::date + INTERVAL '1 month') AT TIME ZONE 'UTC')
+        """,
+        (study_id, repository, month, month),
+    ).fetchall()
+    return {row["issue_id"] for row in rows}
 
 
 def freeze_issue_inputs(

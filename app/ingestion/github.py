@@ -199,14 +199,10 @@ def _fetch(
     scoped,
     parent_response_id=None,
 ):
-    token = os.environ.get(env.GITHUB_TOKEN)
-    if not token:
-        raise GitHubError(f"{env.GITHUB_TOKEN} is not configured")
     if cooldown is not None and not cooldown.wait(max_wait):
         raise GitHubError("Shared rate-limit cooldown exceeds the safety bound")
 
-    with requests.Session() as session:
-        _configure_session(session, token)
+    with github_session() as session:
         for attempt in range(max_attempts):
             try:
                 response = session.get(
@@ -244,7 +240,11 @@ def _fetch(
     raise GitHubError("GitHub request did not complete")
 
 
-def _configure_session(session: requests.Session, token: str) -> None:
+def github_session() -> requests.Session:
+    token = os.environ.get(env.GITHUB_TOKEN)
+    if not token:
+        raise GitHubError(f"{env.GITHUB_TOKEN} is not configured")
+    session = requests.Session()
     session.trust_env = False
     session.headers.update(
         {
@@ -254,3 +254,4 @@ def _configure_session(session: requests.Session, token: str) -> None:
             "User-Agent": "longitudinal-data-client",
         }
     )
+    return session
