@@ -1,0 +1,9 @@
+start = 2023-01-01
+end_exclusive = 2026-01-01
+
+[refs]
+"honojs/hono" = "79977401a0c97122999464f47bd383a2959532fd"
+"elysiajs/elysia" = "f751caf0f720f99be8063151db5206413856ae64"
+"prisma/orm" = "fd479fdcb26b48c6014d13f1c7caee6a2b7e4946"
+"nestjs/nest" = "182f97d60462213f4f4709bd541598d3ab6de271"
+"remix-run/react-router" = "aaa150616e619efc8d26c092e8625962c2fb4246"

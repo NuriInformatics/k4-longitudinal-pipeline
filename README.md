@@ -6,7 +6,7 @@ Pipeline untuk mempelajari hubungan perubahan source TypeScript dengan laporan b
 
 - Sampel saat ini: `honojs/hono`, `elysiajs/elysia`, `prisma/orm`, `nestjs/nest`, dan `remix-run/react-router`. Elysia tetap repo pilot; cakupan repo lain belum diverifikasi.
 - Periode bersama: Januari 2023–Desember 2025, UTC.
-- Riwayat kode mengikuti branch utama **pada akhir periode studi**, bukan otomatis branch default GitHub hari ini. Pin SHA yang mewakili riwayat tersebut lewat `--ref` agar run dapat diulang. Nama branch sekarang hanya petunjuk untuk menemukan commit; jangan menyambung lini kode yang berbeda untuk mengisi bulan kosong.
+- Riwayat kode mengikuti branch utama **pada akhir periode studi**, bukan otomatis branch default GitHub hari ini. Untuk run 2023–2025, salin SHA repo dari [`config/study-refs.toml`](config/study-refs.toml) ke `--ref`. Manifest mencatat pin studi; CLI tidak memuatnya otomatis. Jangan menyambung lini kode yang berbeda untuk mengisi bulan kosong.
 - Python CLI + `requests` untuk GitHub + psycopg/PostgreSQL + Git/static analysis + Podman.
 - Respons mentah disimpan di PostgreSQL, bukan object storage.
 - Ringkasan repo–bulan pilot tersedia di `analytics.repository_month_features`. `code-dataset` membuat versi baru dan me-refresh materialized view. API baca belum dibuat.
