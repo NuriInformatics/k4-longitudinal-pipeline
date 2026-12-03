@@ -65,7 +65,7 @@ def freeze_issue_inputs(
             bug_label_seen
         )
         SELECT snapshot.dataset_version_id, issue.repository_id, snapshot.month,
-               issue.id, issue.source_response_id,
+               issue.issue_id, issue.source_response_id,
                CASE WHEN %(labels)s::text[] IS NOT NULL
                          AND jsonb_typeof(issue.labels) = 'array'
                     THEN EXISTS (
@@ -75,15 +75,11 @@ def freeze_issue_inputs(
                     )
                END
         FROM analytics.snapshots AS snapshot
-        JOIN operational.issues AS issue ON issue.repository_id = snapshot.repository_id
+        JOIN analytics.study_issues AS issue ON issue.repository_id = snapshot.repository_id
             AND issue.created_at >= (snapshot.month::timestamp AT TIME ZONE 'UTC')
             AND issue.created_at < ((snapshot.month + INTERVAL '1 month') AT TIME ZONE 'UTC')
-        JOIN raw.api_responses AS raw ON raw.id = issue.source_response_id
-        JOIN pipeline.tasks AS task ON task.id = raw.task_id
-        JOIN pipeline.runs AS run ON run.id = task.run_id
-        WHERE snapshot.dataset_version_id = %(version_id)s AND run.study_id = %(study_id)s
-          AND task.repository = %(repository)s AND raw.repository = task.repository
-          AND task.resource = 'issues' AND raw.processing_status = 'processed'
+        WHERE snapshot.dataset_version_id = %(version_id)s AND issue.study_id = %(study_id)s
+            AND issue.repository = %(repository)s
         """,
         {
             "version_id": version_id,

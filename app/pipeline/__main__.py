@@ -14,6 +14,7 @@ from app.helpers.output import print_error, print_json
 from app.ingestion.github import GitHubError
 from app.pipeline.git_history import ingest_history
 from app.pipeline.issue_audit import IssueAuditError, read_issue_audits
+from app.pipeline.monthly_dataset import StudyObservationError
 from app.pipeline.runner import InjectedFailure, WorkerBusy, execute
 from app.pipeline.runs import (
     InvalidSelection,
@@ -155,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
         IssueAuditError,
         MetricsError,
         MissingIssueBaseline,
+        StudyObservationError,
         WorkerBusy,
     ) as error:
         print_error(str(error))

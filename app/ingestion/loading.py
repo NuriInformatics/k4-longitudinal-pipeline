@@ -12,6 +12,7 @@ from app.database import pull_requests as pull_repo
 from app.database import raw as raw_repo
 from app.database import releases as release_repo
 from app.database import reviews as review_repo
+from app.database import study_observations as observations_repo
 from app.database.connection import connect
 from app.ingestion.issue_events import parse_issue_events
 from app.ingestion.issue_timeline import parse_link_evidence
@@ -52,6 +53,8 @@ def load_and_integrate(
         return
     with connect() as db:
         _integrate_records(db, raw, resource, records, issue_id, pull_request_id)
+        if resource in {"issues", "issue_events", "pull_requests", "reviews"}:
+            observations_repo.mark_recorded(db, raw["id"])
         _finish_page(db, raw, following)
 
 

@@ -274,7 +274,7 @@ Tanpa `--store`, perintah tidak mengakses DB. Untuk menyimpan hasil, arahkan `PG
 
 ## Pilot dataset kode bulanan
 
-Setelah `migrate` menerapkan migrasi hingga `019_configured_bug_labels.sql`, jalankan di host dengan Node.js dan akses ke PostgreSQL:
+Setelah `migrate` menerapkan migrasi hingga `020_study_observations.sql`, jalankan di host dengan Node.js dan akses ke PostgreSQL:
 
 ```bash
 .venv/bin/python -m app.pipeline code-dataset --repo elysiajs/elysia \
@@ -283,7 +283,9 @@ Setelah `migrate` menerapkan migrasi hingga `019_configured_bug_labels.sql`, jal
 
 Perintah ini memakai penyimpanan dan cache metrik yang sama, lalu membuat ID versi baru dan mengunci referensi bulan, SHA, serta hasil analisis untuk versi itu. `analytics.snapshot_code_features` menghitung LOC per file secara terpisah dari jumlah dan kompleksitas fungsi. Median dan P90 memakai `percentile_cont` (interpolasi linear). Tanpa fungsi, statistik kompleksitas `null`; snapshot kosong punya LOC dan jumlah fungsi nol. Hasil parsial atau snapshot tanpa SHA tidak diisi nol. Delta LOC hanya dihitung untuk dua bulan kalender berurutan dengan LOC tersedia.
 
-`code_features` juga memuat churn first-parent yang disimpan bersama versi, dari SHA tip dan scope yang sama. Input issue menyimpan ID dan raw response asal untuk issue lokal yang masuk periode dan berasal dari run studi yang sama. Manifest mencatat run yang memiliki halaman issue terproses.
+`code_features` juga memuat churn first-parent yang disimpan bersama versi, dari SHA tip dan scope yang sama. Issue, event, PR, dan review memakai observasi per respons dari run studi yang sama, bukan pointer terkini yang dibagi antarestudi. Manifest mencatat run yang memiliki halaman terproses.
+
+Migrasi `020` tidak mengubah raw atau versi dataset lama. Build baru menolak repo/studi yang masih memiliki halaman terproses tanpa observasi per respons agar data lama tidak terbaca sebagai nol. Untuk pilot baru gunakan konfigurasi studi terpisah dan ambil ulang data. Pemulihan observasi lama belum diotomatisasi; jangan mengganti status halaman secara manual.
 
 `issue_coverage` adalah `unverified` jika ada halaman terproses dan `unavailable` jika tidak ada. Manifest mencatat jumlah halaman terproses per run, bukan bukti cakupan per bulan. `observed_issues_opened` hanya menghitung issue yang tertangkap; nol berarti tidak ada observasi.
 

@@ -2,6 +2,8 @@ from psycopg import Connection
 from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 
+from app.database import study_observations
+
 
 def require_repository_id(db: Connection[DictRow], full_name: str) -> int:
     repository = db.execute(
@@ -59,6 +61,7 @@ def upsert_issues(db: Connection[DictRow], records: list[dict], raw: dict) -> No
             upsert_account(db, user, raw)
         if _upsert_issue(db, repository_id, item, user["id"] if user else None, raw):
             _sync_issue_labels(db, repository_id, item, raw)
+    study_observations.insert_issues(db, records, repository_id, raw)
 
 
 def upsert_account(db: Connection[DictRow], user: dict, raw: dict) -> None:

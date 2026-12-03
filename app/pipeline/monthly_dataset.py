@@ -10,11 +10,16 @@ from app.database import dataset_activity as activity_repo
 from app.database import dataset_months as months_repo
 from app.database import dataset_snapshots as snapshots_repo
 from app.database import git_history as history_repo
+from app.database import study_observations
 from app.pipeline.issue_audit import IssueAudit, IssueAuditError, verify_issue_audit
 from app.pipeline.studies import store_study
 
-_TRANSFORM_VERSION = "pilot-month-v4"
+_TRANSFORM_VERSION = "pilot-month-v5"
 _SELECTION_RULE = "first-parent-before-next-month-utc-v1"
+
+
+class StudyObservationError(ValueError):
+    pass
 
 
 def build_version(
@@ -30,6 +35,11 @@ def build_version(
     with db.transaction():
         activity_repo.lock_feature_build(db)
         study_id = store_study(db, study)
+        if not study_observations.all_pages_recorded(db, study_id, plan["repository"]):
+            raise StudyObservationError(
+                "Data studi lama belum memiliki provenance per halaman; gunakan studi baru "
+                "dan ambil ulang data atau pulihkan observasi lama sebelum membangun dataset."
+            )
         scan = history_repo.find_scan(
             db, study_id, repository_id, plan["ref"], plan["tip_sha"]
         )

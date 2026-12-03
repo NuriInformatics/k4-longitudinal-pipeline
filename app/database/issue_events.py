@@ -1,7 +1,7 @@
 from psycopg import Connection
 from psycopg.rows import DictRow
 
-from app.database import operational
+from app.database import operational, study_observations
 
 
 def list_issues(
@@ -35,16 +35,14 @@ def insert_issue_events(db: Connection[DictRow], events: list[dict], raw: dict) 
     ).fetchall()
     known = {row["id"] for row in rows}
 
-    unmatched = 0
-    for event in events:
-        if event["issue_id"] not in known:
-            unmatched += 1
-            continue
+    matched = [event for event in events if event["issue_id"] in known]
+    for event in matched:
         actor = event["actor"]
         if actor is not None:
             operational.upsert_account(db, actor, raw)
         _insert_event(db, event, actor["id"] if actor is not None else None, raw)
-    return unmatched
+    study_observations.insert_issue_events(db, matched, raw)
+    return len(events) - len(matched)
 
 
 def _insert_event(

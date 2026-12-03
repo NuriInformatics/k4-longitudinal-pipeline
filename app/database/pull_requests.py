@@ -1,7 +1,7 @@
 from psycopg import Connection
 from psycopg.rows import DictRow
 
-from app.database import operational
+from app.database import operational, study_observations
 
 
 def list_pull_requests(
@@ -30,6 +30,7 @@ def upsert_pull_requests(
         if opener is not None:
             operational.upsert_account(db, opener, raw)
         _upsert_pull_request(db, item, repository_id, raw)
+    study_observations.insert_pulls(db, records, repository_id, raw)
 
 
 def _upsert_pull_request(

@@ -1,7 +1,7 @@
 from psycopg import Connection
 from psycopg.rows import DictRow
 
-from app.database import operational
+from app.database import operational, study_observations
 
 
 def upsert_reviews(
@@ -12,6 +12,7 @@ def upsert_reviews(
         if reviewer is not None:
             operational.upsert_account(db, reviewer, raw)
         _upsert_review(db, item, raw, pull_request_id)
+    study_observations.insert_reviews(db, records, pull_request_id, raw)
 
 
 def _upsert_review(
