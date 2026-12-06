@@ -2,13 +2,16 @@ from datetime import date
 from uuid import UUID
 
 import psycopg
-from flask import Flask, abort, jsonify, request
+from flask import Flask, abort, jsonify, render_template, request
 from flask.json.provider import DefaultJSONProvider
 from werkzeug.exceptions import HTTPException
 
+from app.api.dashboard import bp as dashboard
 from app.api.filters import series_filters, version_filters
 from app.database.connection import connect
 from app.database.datasets import dataset_reads
+
+_DASHBOARD_PAGES = {"/dashboard", "/dashboard/dataset"}
 
 
 class DatasetJSON(DefaultJSONProvider):
@@ -20,8 +23,20 @@ class DatasetJSON(DefaultJSONProvider):
 
 
 def create_app() -> Flask:
-    app = Flask(__name__, static_folder=None)
+    app = Flask(__name__)
     app.json = DatasetJSON(app)
+    app.register_blueprint(dashboard)
+
+    @app.after_request
+    def dashboard_headers(response):
+        if request.path.startswith("/dashboard"):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; style-src 'self'; base-uri 'none'; "
+                "form-action 'self'; frame-ancestors 'none'"
+            )
+        return response
 
     @app.get("/v1/datasets")
     def datasets():
@@ -48,14 +63,24 @@ def create_app() -> Flask:
     @app.errorhandler(HTTPException)
     def http_error(error: HTTPException):
         response = error.get_response()
-        response.set_data(app.json.dumps({"error": error.description}))
-        response.mimetype = "application/json"
+        if request.path in _DASHBOARD_PAGES:
+            response.set_data(
+                render_template("dashboard/error.html", message=error.description)
+            )
+        else:
+            response.set_data(app.json.dumps({"error": error.description}))
+            response.mimetype = "application/json"
         return response
 
     @app.errorhandler(psycopg.Error)
     def database_error(error: psycopg.Error):
-        app.logger.error("Dataset query failed: %s", type(error).__name__)
+        app.logger.error("Read query failed: %s", type(error).__name__)
         status = 503 if isinstance(error, psycopg.OperationalError) else 500
+        if request.path in _DASHBOARD_PAGES:
+            return render_template(
+                "dashboard/error.html",
+                message="Data tidak dapat dibaca. Coba muat ulang halaman.",
+            ), status
         return jsonify(error="Dataset tidak dapat dibaca"), status
 
     return app

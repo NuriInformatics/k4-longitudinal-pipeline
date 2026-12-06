@@ -19,6 +19,37 @@ services:
       db:
         condition: service_healthy
 
+  dashboard-init:
+    build:
+      context: .
+      target: worker
+    entrypoint: ["python", "-m", "app.api.bootstrap"]
+    command: []
+    environment:
+      PGHOST: db
+      PGDATABASE: github_uts
+      PGUSER: github_uts
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD di .env}
+      DASHBOARD_DB_PASSWORD: ${DASHBOARD_DB_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      PGHOST: db
+      PGDATABASE: github_uts
+      PGUSER: k4_dashboard_reader
+      PGPASSWORD: ${DASHBOARD_DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8000}:8000"
+    depends_on:
+      dashboard-init:
+        condition: service_completed_successfully
+
   db:
     image: postgres:17.5-bookworm
     environment:

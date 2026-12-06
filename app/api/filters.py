@@ -13,26 +13,34 @@ _PAGINATION_KEYS = {"limit", "offset"}
 
 
 def version_filters(args: MultiDict) -> dict:
-    _check_keys(args, _PAGINATION_KEYS | {"repo"})
+    check_keys(args, _PAGINATION_KEYS | {"repo"})
+    return {"repository": repository_filter(args), **_pagination(args)}
+
+
+def repository_filter(args: MultiDict) -> str | None:
     repository = args.get("repo")
     if repository is not None:
         try:
             validate_repository_name(repository)
         except ValueError as error:
             raise BadRequest(str(error)) from None
-    return {"repository": repository, **_pagination(args)}
+    return repository
 
 
 def series_filters(args: MultiDict) -> dict:
-    _check_keys(args, _PAGINATION_KEYS | {"from", "to"})
+    check_keys(args, _PAGINATION_KEYS | {"from", "to"})
+    return {**month_range(args), **_pagination(args)}
+
+
+def month_range(args: MultiDict) -> dict:
     start = _month(args, "from")
     end = _month(args, "to")
     if start is not None and end is not None and start > end:
         raise BadRequest("from tidak boleh sesudah to")
-    return {"start": start, "end": end, **_pagination(args)}
+    return {"start": start, "end": end}
 
 
-def _check_keys(args: MultiDict, allowed: set[str]) -> None:
+def check_keys(args: MultiDict, allowed: set[str]) -> None:
     if set(args) - allowed or any(len(values) != 1 for _, values in args.lists()):
         raise BadRequest("Parameter query tidak dikenal atau berulang")
 

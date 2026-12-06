@@ -22,14 +22,12 @@ Registri mulai kosong. `add --repo` menerima beberapa nama dipisah spasi; `remov
 
 Entrypoint Python: `python -m app.pipeline`. Sampel studi tetap di [`config/study.toml`](config/study.toml), SHA historis di [`config/study-refs.toml`](config/study-refs.toml).
 
-## API baca lokal
+## Dashboard lokal
 
-Arahkan `PG*` ke PostgreSQL yang dapat diakses dari host, dengan role baca. PostgreSQL Compose di atas tidak membuka port host. API tidak memerlukan token GitHub.
+Isi `DASHBOARD_DB_PASSWORD` di `.env`, berbeda dari `POSTGRES_PASSWORD`.
 
 ```bash
-python -m pip install '.[api]'
-python -m flask --app app.api.main:create_app run --host 127.0.0.1
-curl 'http://127.0.0.1:5000/v1/datasets?repo=elysiajs/elysia'
+podman compose up -d --build api
 ```
 
-Pakai ID versi dari daftar untuk membaca `/v1/datasets/{id}`, `/months`, atau `/churn-bug-pairs`. API hanya membaca dataset yang sudah dibuat.
+Buka [dashboard](http://127.0.0.1:8000/dashboard). Startup menyiapkan skema dan role baca, tanpa menjalankan ingestion. Menu **Dataset** mengekspor CSV fitur bulanan dan outcome untuk satu atau semua repo pada studi dan transformasi yang sama. Kosongkan rentang bulan untuk seluruh periode. API JSON tetap tersedia di `/v1/datasets`.

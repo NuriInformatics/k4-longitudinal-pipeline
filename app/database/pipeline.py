@@ -5,16 +5,18 @@ from psycopg import Connection
 from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 
+from app.helpers import constants
+
 
 # Share the old global lock so a worker running the serial version cannot overlap.
 def try_worker_slot(db: Connection[DictRow]) -> bool:
-    lock_key = 289112024
+    lock_key = constants.WORKER_LOCK_KEY
     compatible = db.execute(
         "SELECT pg_try_advisory_lock_shared(%s) AS acquired", (lock_key,)
     ).fetchone()["acquired"]
     if not compatible:
         return False
-    for slot in range(2):
+    for slot in range(constants.WORKER_SLOTS):
         if db.execute(
             "SELECT pg_try_advisory_lock(%s, %s) AS acquired", (lock_key, slot)
         ).fetchone()["acquired"]:
@@ -25,8 +27,8 @@ def try_worker_slot(db: Connection[DictRow]) -> bool:
 
 def try_repository_lock(db: Connection[DictRow], repository: str) -> bool:
     return db.execute(
-        "SELECT pg_try_advisory_lock(289112025, hashtext(lower(%s))) AS acquired",
-        (repository,),
+        "SELECT pg_try_advisory_lock(%s, hashtext(lower(%s))) AS acquired",
+        (constants.REPOSITORY_LOCK_KEY, repository),
     ).fetchone()["acquired"]
 
 

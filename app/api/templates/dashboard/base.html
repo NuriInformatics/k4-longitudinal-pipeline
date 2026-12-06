@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Pipeline GitHub K4{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body>
+  <header class="bar">
+    <div class="wrap">
+      <span class="brand">Pipeline GitHub · K4</span>
+      <nav aria-label="Menu utama">
+        <a href="{{ url_for('dashboard.repositories') }}"{% if request.endpoint == 'dashboard.repositories' %} aria-current="page"{% endif %}>Repositori</a>
+        <a href="{{ url_for('dashboard.dataset') }}"{% if request.endpoint == 'dashboard.dataset' %} aria-current="page"{% endif %}>Dataset</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">{% block content %}{% endblock %}</main>
+</body>
+</html>

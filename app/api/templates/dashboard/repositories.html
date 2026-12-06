@@ -1,0 +1,83 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Repositori · Pipeline K4{% endblock %}
+{% block content %}
+<h1>Repositori</h1>
+{% if not items %}
+  <p class="panel">Belum ada sumber. Tambahkan repo dari terminal dengan <code>./pipeline add --repo OWNER/REPO</code>.</p>
+{% else %}
+<div class="repo-layout{% if selected %} has-repo{% endif %}">
+  <ul class="repo-list" aria-label="Daftar repositori">
+    {% for item in items %}
+      <li><a href="{{ url_for('dashboard.repositories', repo=item.repository) }}"{% if item == selected %} aria-current="true"{% endif %}>
+        {{ item.repository }}
+        <small>{{ status.get(item.status, 'Belum ada run') }}{% if item.active is sameas false %} · Sumber nonaktif{% elif item.active is none %} · Riwayat lama{% endif %}</small>
+      </a></li>
+    {% endfor %}
+  </ul>
+  <div class="panel">
+    {% if selected %}
+      {% set run = detail.runs[0] if detail.runs else none %}
+      <a class="back" href="{{ url_for('dashboard.repositories') }}">Kembali ke daftar</a>
+      <div class="row"><h2>{{ selected.repository }}</h2>{% if run %}<strong>{{ status.get(run.status, run.status) }}</strong>{% endif %}</div>
+      {% if run %}
+        <dl class="facts">
+          <div><dt>Jenis run terakhir</dt><dd><code>{{ run.mode }}</code></dd></div>
+          {% for task in detail.tasks %}
+            <div><dt>{{ resource.get(task.resource, task.resource) }}</dt><dd>{{ status.get(task.status, task.status) }}{% if task.resource != 'repository' %} · {{ task.processed }} halaman diproses{% endif %}{% if task.checkpoint in ('pending', 'running') %} · checkpoint terbuka{% endif %}</dd></div>
+          {% endfor %}
+          <div><dt>Worker GitHub</dt><dd>{% if detail.worker.repository_slot is not none %}Slot {{ detail.worker.repository_slot }} aktif{% else %}Tidak aktif untuk repo ini{% endif %} · {{ detail.worker.occupied }}/{{ capacity }} slot global terpakai</dd></div>
+        </dl>
+        {% if run.status == 'running' and detail.worker.repository_slot is none %}
+          <p class="muted">Run tercatat berjalan, tetapi tidak ada slot aktif saat halaman dibaca.</p>
+        {% endif %}
+        {% if detail.worker.repository_locked and detail.worker.repository_slot is none %}
+          <p class="muted">Lock repo aktif tanpa slot GitHub. Jenis pekerjaan belum tercatat.</p>
+        {% endif %}
+      {% else %}
+        <p class="muted">Belum ada run untuk repositori ini.</p>
+        <p>Worker GitHub: {% if detail.worker.repository_slot is not none %}slot {{ detail.worker.repository_slot }} aktif{% else %}tidak aktif{% endif %}.</p>
+      {% endif %}
+      <section class="activity" aria-labelledby="run-history">
+        <h3 id="run-history">Riwayat run</h3>
+        {% for entry in detail.runs %}
+          <details>
+            <summary>{{ entry.started_at.strftime('%d %b %Y %H:%M %Z') }} · {{ entry.mode }} · {{ status.get(entry.status, entry.status) }}</summary>
+            <p>Run <code>{{ entry.id }}</code>{% if entry.finished_at %} · selesai {{ entry.finished_at.strftime('%d %b %Y %H:%M %Z') }}{% endif %}</p>
+            {% if entry.status == 'failed' %}<p>{% if entry.failures %}Tahap gagal: {{ entry.failures|join(', ') }}.{% else %}Tahap gagal tidak tercatat.{% endif %}</p>{% endif %}
+            {% if entry.status in ('failed', 'paused') %}<p>Lanjutkan run ini dari terminal: <code>./pipeline resume --run-id {{ entry.id }}</code></p>{% endif %}
+          </details>
+        {% else %}
+          <p class="muted">Belum ada riwayat.</p>
+        {% endfor %}
+      </section>
+      <section class="activity" aria-labelledby="snapshots">
+        <h3 id="snapshots">Snapshot versi dataset terakhir</h3>
+        {% for snapshot in detail.snapshots %}
+          <details>
+            <summary>{{ snapshot.month.strftime('%Y-%m') }} · {{ 'Commit terpilih' if snapshot.commit_sha else 'Tidak ada commit yang memenuhi syarat' }}</summary>
+            {% if snapshot.commit_sha %}<p>Commit <code>{{ snapshot.commit_sha }}</code></p>{% endif %}
+            <p>Metrik: {{ status.get(snapshot.metrics_status, 'Belum tersedia') }}.</p>
+          </details>
+        {% else %}
+          <p class="muted">Belum ada snapshot tersimpan.</p>
+        {% endfor %}
+      </section>
+      {% if detail.analysis %}
+      <section class="activity" aria-labelledby="metrics-history">
+        <h3 id="metrics-history">Analisis metrik tersimpan</h3>
+        {% for entry in detail.analysis %}
+          <details>
+            <summary>{{ entry.finished_at.strftime('%d %b %Y %H:%M %Z') }} · {{ status.get(entry.status, entry.status) }}</summary>
+            <p>Commit <code>{{ entry.sha }}</code></p>
+          </details>
+        {% endfor %}
+      </section>
+      {% endif %}
+    {% else %}
+      <h2>Pilih repositori</h2>
+      <p class="muted">Status worker, run, dan snapshot muncul di sini.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}
