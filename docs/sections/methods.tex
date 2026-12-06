@@ -1,0 +1,11 @@
+\section{Tujuan}
+Studi observasional ini membandingkan perubahan kode TypeScript dan jumlah issue GitHub berlabel bug. Pertanyaannya: bagaimana tren kedua ukuran dalam tiap repositori, bagaimana jumlah issue pada bulan berikutnya berbeda setelah churn rendah dan tinggi, dan bagaimana pola deskriptif itu berbeda antarrepositori?
+
+\section{Metode}
+Unit analisis adalah repositori--bulan, Januari 2023 sampai Desember 2025 dalam UTC. Sampel bertujuan meliputi Hono, Elysia, Prisma ORM, NestJS, dan React Router. Riwayat kode dibatasi pada SHA lini utama per akhir periode. Pin tercatat di \path{config/study-refs.toml}, bukan mengikuti branch default saat pengambilan data. Cakupan sumber dan pengecualian tercatat di \path{config/analysis.toml}.
+
+Churn adalah penjumlahan baris yang ditambah dan dihapus dari diff tiap commit terhadap parent pertama, dikelompokkan berdasarkan bulan waktu committer. Churn bukan selisih LOC antar-snapshot. Snapshot akhir bulan adalah commit pertama pada lintasan first-parent sebelum batas bulan berikutnya. Metrik kode dihitung lewat analisis statis tanpa menjalankan kode sampel.
+
+REST mengambil issue terbuka dan tertutup tanpa filter label; payload pull request tidak dihitung sebagai issue. Issue dihitung sekali menurut bulan pembuatan. Label dipadankan persis: \texttt{bug} untuk Hono, Elysia, dan React Router; \texttt{kind/bug} untuk Prisma ORM; \texttt{type: bug :sob:} untuk NestJS. Verifikasi membandingkan himpunan ID REST dengan GitHub Search untuk repositori dan bulan UTC yang sama. Pencocokan tidak membuktikan seluruh riwayat issue masih dapat diakses. Label yang teramati bukan rekonstruksi label pada tanggal pembuatan.
+
+Pasangan analisis menghubungkan churn bulan $t$ dengan outcome label bulan $t+1$ yang lolos pembandingan ID. Desember 2025 tidak memiliki bulan tindak lanjut dalam periode. Untuk setiap repositori, ambang grup adalah median diskret churn pada bulan dasar dengan bulan tindak lanjut. Nilai sama dengan median masuk grup rendah. Selisih rerata dilaporkan bila masing-masing grup mempunyai sedikitnya dua outcome terverifikasi. Nilai yang tidak tersedia tidak diubah menjadi nol. Analisis bersifat deskriptif; tidak dilakukan uji signifikansi atau penarikan kesimpulan kausal.

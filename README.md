@@ -1,6 +1,6 @@
 # K4 Longitudinal Pipeline
 
-Proyek Kelompok 4 untuk melihat hubungan antara churn kode TypeScript dan jumlah issue berlabel bug pada bulan berikutnya. Periode studi: Januari 2023–Desember 2025 (UTC), dengan Elysia sebagai repo pilot.
+Proyek Kelompok 4 untuk membandingkan churn TypeScript dan jumlah issue berlabel bug pada bulan berikutnya. Periode: Januari 2023–Desember 2025 (UTC). Sampel: Hono, Elysia, Prisma ORM, NestJS, dan React Router.
 
 Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan menyimpan dataset bulanan di PostgreSQL. Label bug dicocokkan per repo; hasilnya bukan sensus bug atau bukti sebab-akibat.
 
@@ -9,9 +9,7 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
 Siapkan Podman Compose dan isi `.env` berdasarkan [`.env.example`](.env.example). Jangan timpa `.env` yang sudah ada atau memasukkannya ke Git.
 
 ```bash
-podman compose build worker
-podman compose up -d db
-./pipeline migrate
+podman compose up -d --build
 ./pipeline list
 ./pipeline add --repo elysiajs/elysia
 ./pipeline initial --repo elysiajs/elysia --max-pages 1
@@ -24,10 +22,12 @@ Entrypoint Python: `python -m app.pipeline`. Sampel studi tetap di [`config/stud
 
 ## Dashboard lokal
 
-Isi `DASHBOARD_DB_PASSWORD` di `.env`, berbeda dari `POSTGRES_PASSWORD`.
-
-```bash
-podman compose up -d --build api
-```
+Tetapkan `DASHBOARD_DB_PASSWORD` di `.env`, berbeda dari `POSTGRES_PASSWORD`. Satu `compose up` membangun API dan worker. Worker berjalan saat dipanggil lewat CLI, bukan sebagai daemon.
 
 Buka [dashboard](http://127.0.0.1:8000/dashboard). Startup menyiapkan skema dan role baca, tanpa menjalankan ingestion. Menu **Dataset** mengekspor CSV fitur bulanan dan outcome untuk satu atau semua repo pada studi dan transformasi yang sama. Kosongkan rentang bulan untuk seluruh periode. API JSON tetap tersedia di `/v1/datasets`.
+
+## Pemulihan dan reproduksi
+
+Jika `initial` berhenti karena batas halaman atau error yang dapat dipulihkan, cek `./pipeline runs --repo OWNER/REPO`, lalu lanjutkan ID yang sama dengan `./pipeline resume --run-id RUN_ID --max-pages 25`. Jalankan `./pipeline incremental --repo OWNER/REPO` setelah baseline selesai. Data kosong bukan bukti bahwa resource sudah diperiksa; outcome label hanya terisi bila ID issue cocok dengan Search.
+
+Untuk dataset beku, gunakan [query analisis](sql/analysis/README.md) dan [build laporan lokal](docs/README.md). Hasil dapat diulang dari snapshot rilis yang sama, bukan dengan mengandalkan keadaan GitHub saat ini.

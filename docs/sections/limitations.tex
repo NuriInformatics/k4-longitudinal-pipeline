@@ -1,0 +1,5 @@
+\section{Batas interpretasi}
+Label bug merupakan indikator yang bergantung pada praktik triase. Perubahan kebijakan label, peralihan repositori, issue yang dipindah atau dihapus, dan keterbatasan API dapat mengubah jumlah teramati. Kecocokan dua endpoint pada waktu pengambilan tidak menjamin cakupan historis lengkap. Metrik penggunaan, ukuran basis pengguna, ritme rilis, dan komposisi kontribusi tidak dikendalikan; perbedaan antarproyek tidak mengukur kualitas relatif. Data berurutan per bulan juga dapat berkorelasi dari waktu ke waktu.
+
+\section{Reproduksi}
+Gunakan data agregat beku dan cocokkan SHA serta UUID pada manifest. Query di \path{sql/analysis/} menerima ID studi, versi transformasi, serta batas waktu build. Jalankan pada snapshot database yang sama. CSV tidak berisi teks issue atau identitas akun. Arsip payload mentah tetap lokal dan tidak diperlukan untuk membaca hasil agregat.
