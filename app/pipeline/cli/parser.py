@@ -60,7 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--page-size",
             type=int,
-            default=constants.DEFAULT_ISSUE_PAGE_SIZE,
+            default=page_sizes[-1]
+            if command in (initial, incremental)
+            else constants.DEFAULT_ISSUE_PAGE_SIZE,
             choices=page_sizes,
             metavar=f"{page_sizes[0]}-{page_sizes[-1]}",
         )
@@ -106,8 +108,8 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--max-pages",
             type=int,
-            default=constants.DEFAULT_PILOT_MAX_PAGES,
-            help="Batas halaman resource; 0 berarti tanpa batas",
+            default=0,
+            help="Batas halaman resource (default: 0, tanpa batas)",
         )
         command.add_argument(
             "--fail-after-raw", action="store_true", help=argparse.SUPPRESS

@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from app.config import DEFAULT_STUDY_CONFIG, Study, load_environment, load_study
 from app.helpers import env
 from app.pipeline.cli.main import main
+from app.pipeline.cli.parser import build_parser
 
 CONFIG = str(DEFAULT_STUDY_CONFIG)
 
@@ -90,6 +91,18 @@ class ScaffoldTests(unittest.TestCase):
         self.assertEqual(result, 0)
         create.assert_called_once_with(repository, page_size, mode="incremental")
         run.assert_called_once_with("test-run", max_pages, False)
+
+    def test_issue_ingestion_cli_defaults_to_full_runs(self):
+        parser = build_parser()
+        for command in ("initial", "incremental"):
+            with self.subTest(command=command):
+                args = parser.parse_args([command, "--repo", "honojs/hono"])
+                self.assertEqual(args.page_size, 100)
+                self.assertEqual(args.max_pages, 0)
+        resume = parser.parse_args(
+            ["resume", "--run-id", "00000000-0000-0000-0000-000000000000"]
+        )
+        self.assertEqual(resume.max_pages, 0)
 
     def test_resume_requires_run_id(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:

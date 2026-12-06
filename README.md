@@ -6,17 +6,20 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
 
 ## Mulai
 
-Siapkan Podman Compose dan isi `.env` berdasarkan [`.env.example`](.env.example). Jangan timpa `.env` yang sudah ada atau memasukkannya ke Git.
+1. Dari folder proyek, cek `podman --version`, `podman compose version`, dan `make --version`. Siapkan `.env` berdasarkan [`.env.example`](.env.example) bila belum ada. Isi `GITHUB_TOKEN`, `POSTGRES_PASSWORD`, dan `DASHBOARD_DB_PASSWORD` yang berbeda dari password database. Jangan commit `.env`.
+2. Jalankan `make up` untuk membangun image dan menyalakan stack. `INSTALL_PIPELINE=false` adalah default. Untuk memanggil `pipeline` tanpa `./`, set `INSTALL_PIPELINE=true` di `.env` atau jalankan `make up INSTALL_PIPELINE=true` untuk sekali jalan. Make memasang symlink ke `~/.local/bin/pipeline` **sebelum** Compose dimulai. Direktori itu harus sudah ada di `PATH`; shell tidak diedit dan command yang sudah ada tidak ditimpa. `false` tidak melepas symlink lama.
+3. Daftarkan beberapa repo dengan nama dipisah spasi, lalu jalankan ingestion per repo:
 
-```bash
-podman compose up -d --build
-./pipeline list
-./pipeline add --repo elysiajs/elysia
-./pipeline initial --repo elysiajs/elysia --max-pages 1
-./pipeline runs --repo elysiajs/elysia
-```
+   ```bash
+   ./pipeline add --repo elysiajs/elysia honojs/hono prisma/orm nestjs/nest remix-run/react-router
+   ./pipeline list
+   ./pipeline initial --repo elysiajs/elysia
+   ./pipeline runs --repo elysiajs/elysia
+   ```
 
-Registri mulai kosong. `add --repo` menerima beberapa nama dipisah spasi; `remove --repo` menonaktifkan sumber hanya jika tidak ada run yang masih terbuka. Gunakan `resume --run-id RUN_ID` untuk melanjutkan run, atau `./pipeline --help` untuk melihat opsi lain.
+Registri baru kosong. `add` hanya mendaftarkan sumber. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. `./pipeline` dan `pipeline` menjalankan worker yang sama lewat `podman compose run --rm -T worker`; Python berjalan di container, data tetap di volume PostgreSQL.
+
+`./pipeline remove --repo OWNER/REPO` menonaktifkan sumber tanpa menghapus data, hanya bila tidak ada run yang masih terbuka. Lihat perintah lain dengan `./pipeline --help`.
 
 Entrypoint Python: `python -m app.pipeline`. Sampel studi tetap di [`config/study.toml`](config/study.toml), SHA historis di [`config/study-refs.toml`](config/study-refs.toml).
 
@@ -28,6 +31,6 @@ Buka [dashboard](http://127.0.0.1:8000/dashboard). Startup menyiapkan skema dan 
 
 ## Pemulihan dan reproduksi
 
-Jika `initial` berhenti karena batas halaman atau error yang dapat dipulihkan, cek `./pipeline runs --repo OWNER/REPO`, lalu lanjutkan ID yang sama dengan `./pipeline resume --run-id RUN_ID --max-pages 25`. Jalankan `./pipeline incremental --repo OWNER/REPO` setelah baseline selesai. Data kosong bukan bukti bahwa resource sudah diperiksa; outcome label hanya terisi bila ID issue cocok dengan Search.
+Jika run berhenti, cek `./pipeline runs --repo OWNER/REPO`, lalu lanjutkan ID yang sama dengan `./pipeline resume --run-id RUN_ID`. Jalankan `./pipeline incremental --repo OWNER/REPO` setelah baseline selesai. Data kosong bukan bukti bahwa resource sudah diperiksa; outcome label hanya terisi bila ID issue cocok dengan Search.
 
 Untuk dataset beku, gunakan [query analisis](sql/analysis/README.md) dan [build laporan lokal](docs/README.md). Hasil dapat diulang dari snapshot rilis yang sama, bukan dengan mengandalkan keadaan GitHub saat ini.

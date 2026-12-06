@@ -2,9 +2,40 @@ COMPOSE = podman compose -p longitudinal-manual
 WORKER = $(COMPOSE) run --rm -T --no-deps worker
 SMOKE_REPO = honojs/hono
 
-.PHONY: help smoke
+export INSTALL_PIPELINE
+
+.PHONY: help up smoke
 help:
-	@printf '%s\n' 'make smoke  Uji GitHub dan PostgreSQL di proyek Compose terpisah.'
+	@printf '%s\n' 'make up                         Bangun dan jalankan stack.' \
+		'make up INSTALL_PIPELINE=true   Pasang pipeline ke PATH sebelum Compose.' \
+		'make smoke                      Uji GitHub di proyek Compose terpisah.'
+
+up:
+	@set -eu; \
+	install_cli="$${INSTALL_PIPELINE-}"; \
+	if [ -z "$$install_cli" ] && [ -f .env ]; then \
+		install_cli=$$(sed -n 's/^INSTALL_PIPELINE=//p' .env); \
+	fi; \
+	case "$${install_cli:-false}" in \
+		false) ;; \
+		true) \
+			bin="$$HOME/.local/bin"; \
+			launcher="$$(pwd -P)/pipeline"; \
+			case ":$$PATH:" in \
+				*":$$bin:"*) ;; \
+				*) printf 'Tambahkan %s ke PATH, lalu ulangi.\n' "$$bin" >&2; exit 1 ;; \
+			esac; \
+			existing=$$(command -v pipeline || true); \
+			if [ -n "$$existing" ] && [ "$$existing" != "$$bin/pipeline" ]; then \
+				printf 'Command pipeline sudah ada di PATH: %s\n' "$$existing" >&2; exit 1; \
+			fi; \
+			mkdir -p "$$bin"; \
+			if [ ! -L "$$bin/pipeline" ] || [ "$$(readlink "$$bin/pipeline")" != "$$launcher" ]; then \
+				ln -sT -- "$$launcher" "$$bin/pipeline"; \
+			fi ;; \
+		*) printf '%s\n' 'INSTALL_PIPELINE harus true atau false.' >&2; exit 1 ;; \
+	esac
+	podman compose up -d --build
 
 smoke:
 	$(COMPOSE) build worker
