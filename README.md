@@ -25,6 +25,8 @@ Registri baru kosong. `initial` dan `incremental` mengambil hingga 100 entri per
 
 Entrypoint Python: `python -m app.pipeline`. Target dan sampel studi ada di [`config/target.toml`](config/target.toml), SHA historis di [`config/study-refs.toml`](config/study-refs.toml).
 
+Untuk menghentikan stack, jalankan `make down`. Container proyek dihapus; volume, data PostgreSQL, dan image tetap ada. Jalankan `make up` untuk menyalakannya kembali.
+
 ## Dashboard lokal
 
 Tetapkan `DASHBOARD_DB_PASSWORD` di `.env`, berbeda dari `POSTGRES_PASSWORD`. Satu `compose up` membangun API dan worker. Worker berjalan saat dipanggil lewat CLI, bukan sebagai daemon.

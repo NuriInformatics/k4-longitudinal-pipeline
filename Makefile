@@ -4,10 +4,11 @@ SMOKE_REPO = honojs/hono
 
 export INSTALL_PIPELINE
 
-.PHONY: help up smoke
+.PHONY: help up down smoke
 help:
 	@printf '%s\n' 'make up                         Bangun dan jalankan stack.' \
 		'make up INSTALL_PIPELINE=true   Pasang pipeline ke PATH sebelum Compose.' \
+		'make down                       Hentikan stack tanpa menghapus volume atau image.' \
 		'make smoke                      Uji GitHub di proyek Compose terpisah.'
 
 up:
@@ -36,6 +37,9 @@ up:
 		*) printf '%s\n' 'INSTALL_PIPELINE harus true atau false.' >&2; exit 1 ;; \
 	esac
 	$(COMPOSE) up -d --build
+
+down:
+	$(COMPOSE) down
 
 smoke:
 	$(COMPOSE) build worker
