@@ -119,6 +119,33 @@ class ScaffoldTests(unittest.TestCase):
             self.assertEqual(main(["add", "--repo", "owner/repo"]), 0)
             add.assert_called_once_with(["owner/repo"])
 
+    def test_add_reads_comma_and_newline_separated_repositories(self):
+        with (
+            patch("sys.stdin", io.StringIO("owner/one, owner/two\n\nowner/three\n")),
+            patch("app.pipeline.cli.main.load_environment"),
+            patch("app.pipeline.cli.main.sources.add_sources", return_value=[]) as add,
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(main(["add", "--stdin"]), 0)
+        add.assert_called_once_with(["owner/one", "owner/two", "owner/three"])
+
+    def test_add_rejects_empty_stdin_without_defaulting_to_target(self):
+        output = io.StringIO()
+        with (
+            patch("sys.stdin", io.StringIO(" ,\n")),
+            patch("app.pipeline.cli.main.load_environment"),
+            patch("app.pipeline.cli.main.sources.add_sources") as add,
+            redirect_stderr(output),
+        ):
+            self.assertEqual(main(["add", "--stdin"]), 1)
+        add.assert_not_called()
+        self.assertIn("Daftar repo dari stdin kosong", output.getvalue())
+
+    def test_add_rejects_stdin_combined_with_repo(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            main(["add", "--stdin", "--repo", "owner/repo"])
+        self.assertEqual(error.exception.code, 2)
+
     def test_resume_requires_run_id(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
             main(["resume"])

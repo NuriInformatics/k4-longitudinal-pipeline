@@ -17,7 +17,13 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
    ./pipeline runs --repo elysiajs/elysia
    ```
 
-   `add` membaca daftar `repositories` di `config/target.toml`. `--repo` tetap bisa menambah atau mengganti daftar untuk pemanggilan itu. `add` hanya mendaftarkan sumber, tidak mengambil issue atau menjalankan build.
+   `add` tanpa opsi membaca daftar `repositories` di `config/target.toml`. Gunakan `--repo OWNER/REPO OWNER/REPO` untuk daftar pilihan, atau impor [contoh TXT](config/repos-example.txt) dari host:
+
+   ```bash
+   ./pipeline add --stdin < config/repos-example.txt
+   ```
+
+   Pisahkan nama repo dengan koma atau baris baru. Daftar TXT hanya dipakai untuk pemanggilan itu; `target.toml` tidak diubah. `add` hanya mendaftarkan sumber, tidak mengambil issue atau menjalankan build.
 
 Registri baru kosong. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. Setelah `make up`, `./pipeline` dan `pipeline` menjalankan worker yang sama lewat `podman-compose -p longitudinal run --rm -T --no-deps worker`. Pemanggilan CLI tidak memulai ulang layanan; data tetap di volume PostgreSQL.
 

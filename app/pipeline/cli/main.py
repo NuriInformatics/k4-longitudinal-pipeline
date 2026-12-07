@@ -50,7 +50,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "migrate":
             result = {"applied": migrate()}
         elif args.command == "add":
-            result = sources.add_sources(args.repo or load_study().repositories)
+            repositories = _read_source_list() if args.stdin else args.repo
+            if repositories is None:
+                repositories = load_study().repositories
+            result = sources.add_sources(repositories)
         elif args.command == "list":
             result = sources.list_sources()
         elif args.command == "runs":
@@ -99,6 +102,21 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print_json(result)
     return 0
+
+
+def _read_source_list() -> list[str]:
+    try:
+        content = sys.stdin.read()
+    except (OSError, UnicodeError):
+        raise sources.SourceError("Gagal membaca daftar repo dari stdin") from None
+    repositories = [
+        name
+        for item in content.replace(",", "\n").splitlines()
+        if (name := item.strip())
+    ]
+    if not repositories:
+        raise sources.SourceError("Daftar repo dari stdin kosong")
+    return repositories
 
 
 def _metrics(args: argparse.Namespace) -> dict:

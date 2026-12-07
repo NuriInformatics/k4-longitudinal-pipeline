@@ -15,7 +15,13 @@ def build_parser() -> argparse.ArgumentParser:
         "add",
         help="Daftarkan repo publik (default: repositories di config/target.toml)",
     )
-    add.add_argument("--repo", nargs="+", metavar="OWNER/REPO")
+    add_input = add.add_mutually_exclusive_group()
+    add_input.add_argument("--repo", nargs="+", metavar="OWNER/REPO")
+    add_input.add_argument(
+        "--stdin",
+        action="store_true",
+        help="Baca daftar repo dipisah koma atau baris baru",
+    )
     commands.add_parser("list", help="Lihat sumber aktif dan nonaktif")
     runs = commands.add_parser("runs", help="Lihat riwayat run satu repo")
     runs.add_argument("--repo", required=True, metavar="OWNER/REPO")
