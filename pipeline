@@ -2,4 +2,4 @@
 set -eu
 launcher=$(readlink -f -- "$0")
 cd "$(dirname -- "$launcher")"
-exec podman compose run --rm -T worker "$@"
+exec podman-compose -p longitudinal run --rm -T worker "$@"

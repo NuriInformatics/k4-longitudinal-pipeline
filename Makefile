@@ -1,4 +1,4 @@
-COMPOSE = podman compose -p longitudinal-manual
+COMPOSE = podman-compose -p longitudinal
 WORKER = $(COMPOSE) run --rm -T --no-deps worker
 SMOKE_REPO = honojs/hono
 
@@ -35,12 +35,13 @@ up:
 			fi ;; \
 		*) printf '%s\n' 'INSTALL_PIPELINE harus true atau false.' >&2; exit 1 ;; \
 	esac
-	podman compose up -d --build
+	$(COMPOSE) up -d --build
 
 smoke:
 	$(COMPOSE) build worker
 	$(WORKER) validate
-	$(COMPOSE) up -d --wait --wait-timeout 90 db
+	$(COMPOSE) up -d db
+	@until podman exec longitudinal_db_1 pg_isready -U github_uts -d github_uts >/dev/null 2>&1; do sleep 1; done
 	$(WORKER) migrate
 	$(WORKER) add --repo $(SMOKE_REPO)
 	@set -eu; \
