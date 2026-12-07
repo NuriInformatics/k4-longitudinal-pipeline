@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.helpers import env
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_STUDY_CONFIG = ROOT / "config" / "study.toml"
+DEFAULT_STUDY_CONFIG = ROOT / "config" / "target.toml"
 BUG_REPORT_LABEL_CONFIG = ROOT / "config" / "bug-report-labels.toml"
 
 

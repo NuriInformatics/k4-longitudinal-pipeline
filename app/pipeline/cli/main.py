@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "migrate":
             result = {"applied": migrate()}
         elif args.command == "add":
-            result = sources.add_sources(args.repo)
+            result = sources.add_sources(args.repo or load_study().repositories)
         elif args.command == "list":
             result = sources.list_sources()
         elif args.command == "runs":

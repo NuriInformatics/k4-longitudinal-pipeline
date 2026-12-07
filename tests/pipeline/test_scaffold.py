@@ -104,6 +104,21 @@ class ScaffoldTests(unittest.TestCase):
         )
         self.assertEqual(resume.max_pages, 0)
 
+    def test_add_defaults_to_target_repositories(self):
+        study = load_study()
+        with (
+            patch.dict("os.environ", {env.STUDY_CONFIG: CONFIG}),
+            patch("app.pipeline.cli.main.load_environment"),
+            patch("app.pipeline.cli.main.sources.add_sources", return_value=[]) as add,
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(main(["add"]), 0)
+            add.assert_called_once_with(study.repositories)
+
+            add.reset_mock()
+            self.assertEqual(main(["add", "--repo", "owner/repo"]), 0)
+            add.assert_called_once_with(["owner/repo"])
+
     def test_resume_requires_run_id(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
             main(["resume"])

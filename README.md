@@ -8,20 +8,22 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
 
 1. Dari folder proyek, cek `podman --version`, `podman compose version`, dan `make --version`. Siapkan `.env` berdasarkan [`.env.example`](.env.example) bila belum ada. Isi `GITHUB_TOKEN`, `POSTGRES_PASSWORD`, dan `DASHBOARD_DB_PASSWORD` yang berbeda dari password database. Jangan commit `.env`.
 2. Jalankan `make up` untuk membangun image dan menyalakan stack. `INSTALL_PIPELINE=false` adalah default. Untuk memanggil `pipeline` tanpa `./`, set `INSTALL_PIPELINE=true` di `.env` atau jalankan `make up INSTALL_PIPELINE=true` untuk sekali jalan. Make memasang symlink ke `~/.local/bin/pipeline` **sebelum** Compose dimulai. Direktori itu harus sudah ada di `PATH`; shell tidak diedit dan command yang sudah ada tidak ditimpa. `false` tidak melepas symlink lama.
-3. Daftarkan beberapa repo dengan nama dipisah spasi, lalu jalankan ingestion per repo:
+3. Daftarkan repo dari `config/target.toml`:
 
    ```bash
-   ./pipeline add --repo elysiajs/elysia honojs/hono prisma/orm nestjs/nest remix-run/react-router
+   ./pipeline add
    ./pipeline list
    ./pipeline initial --repo elysiajs/elysia
    ./pipeline runs --repo elysiajs/elysia
    ```
 
-Registri baru kosong. `add` hanya mendaftarkan sumber. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. `./pipeline` dan `pipeline` menjalankan worker yang sama lewat `podman compose run --rm -T worker`; Python berjalan di container, data tetap di volume PostgreSQL.
+   `add` membaca daftar `repositories` di `config/target.toml`. `--repo` tetap bisa menambah atau mengganti daftar untuk pemanggilan itu. `add` hanya mendaftarkan sumber, tidak mengambil issue atau menjalankan build.
+
+Registri baru kosong. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. `./pipeline` dan `pipeline` menjalankan worker yang sama lewat `podman compose run --rm -T worker`; Python berjalan di container, data tetap di volume PostgreSQL.
 
 `./pipeline remove --repo OWNER/REPO` menonaktifkan sumber tanpa menghapus data, hanya bila tidak ada run yang masih terbuka. Lihat perintah lain dengan `./pipeline --help`.
 
-Entrypoint Python: `python -m app.pipeline`. Sampel studi tetap di [`config/study.toml`](config/study.toml), SHA historis di [`config/study-refs.toml`](config/study-refs.toml).
+Entrypoint Python: `python -m app.pipeline`. Target dan sampel studi ada di [`config/target.toml`](config/target.toml), SHA historis di [`config/study-refs.toml`](config/study-refs.toml).
 
 ## Dashboard lokal
 

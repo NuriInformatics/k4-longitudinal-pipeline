@@ -3,7 +3,7 @@ services:
     build: .
     command: ["validate"]
     environment:
-      STUDY_CONFIG: /service/config/study.toml
+      STUDY_CONFIG: /service/config/target.toml
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       PGHOST: db
       PGPORT: "5432"
