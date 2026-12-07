@@ -1,0 +1,5 @@
+honojs/hono, elysiajs/elysia, prisma/orm, nestjs/nest, remix-run/react-router,
+trpc/trpc, reduxjs/redux-toolkit, drizzle-team/drizzle-orm, react-hook-form/react-hook-form,
+nuxt/nuxt, pmndrs/zustand, vuejs/core, tanstack/query, freshframework/fresh,
+vikejs/vike, kysely-org/kysely, typescript-eslint/typescript-eslint, withastro/starlight,
+react-navigation/react-navigation, supabase/supabase-js, electron/forge, chakra-ui/chakra-ui
