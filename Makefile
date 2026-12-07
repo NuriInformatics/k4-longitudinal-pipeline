@@ -4,18 +4,18 @@ SMOKE_REPO = honojs/hono
 
 export INSTALL_PIPELINE
 
-ifneq ($(filter clear,$(MAKECMDGOALS)),)
-ifneq ($(MAKECMDGOALS),down clear)
-$(error Gunakan 'make down clear' tanpa target lain untuk reset database)
+ifneq ($(filter db,$(MAKECMDGOALS)),)
+ifneq ($(MAKECMDGOALS),down db)
+$(error Gunakan 'make down db' tanpa target lain untuk reset database)
 endif
 endif
 
-.PHONY: help up down clear smoke
+.PHONY: help up down db smoke
 help:
 	@printf '%s\n' 'make up                         Bangun dan jalankan stack.' \
 		'make up INSTALL_PIPELINE=true   Pasang pipeline ke PATH sebelum Compose.' \
 		'make down                       Hentikan stack tanpa menghapus volume atau image.' \
-		'make down clear                 Hentikan stack dan hapus permanen data PostgreSQL.' \
+		'make down db                    Hentikan stack dan hapus permanen volume PostgreSQL saja.' \
 		'make smoke                      Uji GitHub di proyek Compose terpisah.'
 
 up:
@@ -48,7 +48,7 @@ up:
 down:
 	$(COMPOSE) down
 
-clear: down
+db: down
 	@status=0; podman volume exists longitudinal_postgres_data || status=$$?; \
 	case "$$status" in \
 		0) podman volume rm longitudinal_postgres_data ;; \

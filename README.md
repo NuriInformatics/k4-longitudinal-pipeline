@@ -27,7 +27,7 @@ Entrypoint Python: `python -m app.pipeline`. Target dan sampel studi ada di [`co
 
 Untuk menghentikan stack, jalankan `make down`. Container proyek dihapus; volume, data PostgreSQL, dan image tetap ada. Jalankan `make up` untuk menyalakannya kembali.
 
-**Reset permanen:** `make down clear` menghentikan stack lalu menghapus hanya volume PostgreSQL proyek, termasuk registri sumber, hasil ingestion, dan dataset. Image, `.env`, serta volume `pipeline_data` dan `pipeline_artefact` tetap ada. Jalankan `make up`, lalu `./pipeline add` untuk mengisi ulang registri.
+**Reset permanen:** `make down db` menghentikan stack lalu menghapus hanya volume PostgreSQL proyek, termasuk registri sumber, hasil ingestion, dan dataset. Image beserta paketnya, `.env`, serta volume `pipeline_data` dan `pipeline_artefact` tetap ada. Jalankan `make up`, lalu `./pipeline add` untuk mengisi ulang registri.
 
 ## Dashboard lokal
 
