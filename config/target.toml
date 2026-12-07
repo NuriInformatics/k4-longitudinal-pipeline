@@ -26,6 +26,8 @@ repositories = [
     "withastro/starlight",
     "react-navigation/react-navigation",
     "supabase/supabase-js",
+    "electron/forge",
+    "chakra-ui/chakra-ui",
 ]
 
 research_questions = [
