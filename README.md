@@ -19,7 +19,7 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
 
    `add` membaca daftar `repositories` di `config/target.toml`. `--repo` tetap bisa menambah atau mengganti daftar untuk pemanggilan itu. `add` hanya mendaftarkan sumber, tidak mengambil issue atau menjalankan build.
 
-Registri baru kosong. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. `./pipeline` dan `pipeline` menjalankan worker yang sama lewat `podman-compose -p longitudinal run --rm -T worker`; Python berjalan di container, data tetap di volume PostgreSQL.
+Registri baru kosong. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. Setelah `make up`, `./pipeline` dan `pipeline` menjalankan worker yang sama lewat `podman-compose -p longitudinal run --rm -T --no-deps worker`. Pemanggilan CLI tidak memulai ulang layanan; data tetap di volume PostgreSQL.
 
 `./pipeline remove --repo OWNER/REPO` menonaktifkan sumber tanpa menghapus data, hanya bila tidak ada run yang masih terbuka. Lihat perintah lain dengan `./pipeline --help`.
 

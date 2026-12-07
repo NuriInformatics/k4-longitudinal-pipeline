@@ -12,3 +12,4 @@ docs
 tests
 *.pdf
 *.md
+tools/typescript-metrics/node_modules

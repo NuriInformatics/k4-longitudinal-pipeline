@@ -1,6 +1,8 @@
 services:
   worker:
-    build: .
+    build:
+      context: .
+      target: worker
     command: ["validate"]
     environment:
       STUDY_CONFIG: /service/config/target.toml
