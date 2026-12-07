@@ -5,11 +5,18 @@ from app.database.connection import connect
 from app.database.datasets import dataset_months
 from app.database.github import operational, study_observations
 from app.ingestion.issues.issue_search import search_issue_ids
+from app.ingestion.transport.rate_limit import GitHubCooldown
 from app.pipeline.datasets.issue_coverage import IssueCoverage, IssueCoverageError
 from app.pipeline.studies import find_study_id
 
 
 def verify_issue_month(repository: str, month: date) -> dict:
+    return collect_issue_month(repository, month).model_dump(mode="json")
+
+
+def collect_issue_month(
+    repository: str, month: date, *, cooldown: GitHubCooldown | None = None
+) -> IssueCoverage:
     study = load_study()
     if (
         repository not in study.repositories
@@ -38,7 +45,7 @@ def verify_issue_month(repository: str, month: date) -> dict:
         repository_id = operational.require_repository_id(db, repository)
         observed = dataset_months.study_issue_ids(db, study_id, repository, month)
 
-    found = search_issue_ids(repository, month, repository_id)
+    found = search_issue_ids(repository, month, repository_id, cooldown=cooldown)
     if found != observed:
         raise IssueCoverageError(
             f"Issue ID mismatch for {repository} {month}: "
@@ -46,10 +53,9 @@ def verify_issue_month(repository: str, month: date) -> dict:
             f"REST-only={len(observed - found)}, Search-only={len(found - observed)}"
         )
     timestamp = datetime.now(UTC).isoformat()
-    result = IssueCoverage(
+    return IssueCoverage(
         repository=repository,
         month=month,
         evidence=f"Matched stored REST IDs against GitHub Search (is:issue, created UTC month, all states) at {timestamp}; study {study_id}. Not a historical census.",
         issue_ids=sorted(found),
     )
-    return result.model_dump(mode="json")

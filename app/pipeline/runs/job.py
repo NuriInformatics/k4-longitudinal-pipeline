@@ -1,0 +1,138 @@
+import json
+import sys
+from uuid import UUID
+
+from app.code_analysis import git, mirror, pin
+from app.code_analysis.metrics import MetricsError
+from app.code_analysis.snapshots import month_windows
+from app.config import BugLabelConfigError, Study, load_bug_report_labels, load_study
+from app.database import sources as sources_repo
+from app.database.connection import connect
+from app.helpers import constants
+from app.helpers.output import print_json
+from app.ingestion.transport.github_retry import GitHubError
+from app.ingestion.transport.rate_limit import GitHubCooldown
+from app.pipeline.code_analysis.git_history import ingest_history
+from app.pipeline.code_analysis.snapshot_metrics import store_metrics
+from app.pipeline.datasets.issue_coverage import IssueCoverage, IssueCoverageError
+from app.pipeline.datasets.monthly_dataset import StudyObservationError
+from app.pipeline.datasets.verify_issue_coverage import collect_issue_month
+from app.pipeline.runs.runner import WorkerBusy, execute, repository_session
+from app.pipeline.runs.runs import MissingIssueBaseline, create_run
+from app.pipeline.sources import SourceError, require_active_source
+from app.pipeline.studies import find_study_id
+
+
+def run_repository(repository: str, ref: str | None) -> dict:
+    _progress("validate")
+    study = load_study()
+    repository = _study_repository(study, repository)
+
+    with repository_session(repository, worker=True) as db:
+        with db.transaction():
+            source = require_active_source(db, repository)
+        _progress("git_mirror")
+        path = mirror.update_mirror(repository)
+        _progress("study_pin")
+        selection = pin.resolve_pin(study, repository, source["github_id"], path, ref)
+        tip = selection["tip_sha"]
+
+        _progress("ingest_issues")
+        run_id = _issue_run(repository, study)
+        _progress("ingest_issues", issue_run_id=str(run_id))
+        if execute(run_id, max_pages=0, locked_db=db)["status"] != "completed":
+            raise SourceError("Ingestion issue belum selesai")
+
+        coverage = _collect_coverage(repository, study)
+
+        _progress("git_history")
+        ingest_history(repository, path, tip, locked_db=db)
+        _progress("freeze_dataset")
+        version = store_metrics(
+            repository,
+            path,
+            tip,
+            versioned=True,
+            coverage=coverage,
+            pin=selection | {"issue_run_id": str(run_id)},
+            locked_db=db,
+        )
+    return {
+        "status": "completed",
+        "tip_sha": tip,
+        "dataset_version_id": version["dataset_version_id"],
+        "verified_issue_months": len(coverage),
+        "partial_code_months": [
+            str(row["month"])
+            for row in version["code_features"]
+            if row["churn_status"] == "partial" or row["metrics_status"] == "partial"
+        ],
+        "verified_pairs": sum(
+            row["next_month_bug_labeled_issues"] is not None
+            for row in version["churn_bug_pairs"]
+        ),
+    }
+
+
+def _study_repository(study: Study, repository: str) -> str:
+    for name in study.repositories:
+        if name.lower() == repository.lower():
+            if not load_bug_report_labels(name):
+                raise SourceError(
+                    "Tambahkan aturan label bug repo di config/bug-report-labels.toml"
+                )
+            return name
+    raise SourceError("Repo aktif belum tercantum di config/target.toml")
+
+
+def _collect_coverage(repository: str, study: Study) -> tuple[IssueCoverage, ...]:
+    cooldown = GitHubCooldown()
+    coverage = []
+    for month, _ in month_windows(study.start, study.end_exclusive):
+        _progress("verify_issue_coverage", month=month.isoformat())
+        coverage.append(collect_issue_month(repository, month, cooldown=cooldown))
+    return tuple(coverage)
+
+
+def _issue_run(repository: str, study: Study) -> str | UUID:
+    with connect() as db:
+        study_id = find_study_id(db, study)
+        previous = (
+            sources_repo.latest_issue_run(db, study_id, repository)
+            if study_id
+            else None
+        )
+        if previous and previous["status"] != "completed":
+            return previous["id"]
+    mode = "incremental" if previous else "initial"
+    return create_run(repository, page_size=constants.ISSUE_PAGE_SIZES[-1], mode=mode)
+
+
+def _progress(stage: str, **fields: str) -> None:
+    print(json.dumps({"stage": stage, **fields}), file=sys.stderr, flush=True)
+
+
+def main() -> None:
+    try:
+        result = run_repository(
+            sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None
+        )
+    except (
+        BugLabelConfigError,
+        git.GitHistoryError,
+        GitHubError,
+        IssueCoverageError,
+        MetricsError,
+        MissingIssueBaseline,
+        SourceError,
+        StudyObservationError,
+        WorkerBusy,
+    ) as error:
+        result = {"status": "failed", "error": str(error)}
+    except Exception as error:  # noqa: BLE001
+        result = {"status": "failed", "error": type(error).__name__}
+    print_json(result)
+
+
+if __name__ == "__main__":
+    main()

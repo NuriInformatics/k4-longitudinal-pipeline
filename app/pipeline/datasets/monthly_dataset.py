@@ -122,6 +122,8 @@ def _manifest(db, study_id, plan, bug_labels, scan_id):
             "source_roots",
         )
     }
+    if "pin" in plan:
+        manifest["pin"] = plan["pin"]
     manifest["churn_rule"] = "first-parent-numstat-v1"
     manifest["git_scan_id"] = None if scan_id is None else str(scan_id)
     for key, resource in (

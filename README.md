@@ -13,8 +13,6 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
    ```bash
    ./pipeline add
    ./pipeline list
-   ./pipeline initial --repo elysiajs/elysia
-   ./pipeline runs --repo elysiajs/elysia
    ```
 
    `add` tanpa opsi membaca daftar `repositories` di `config/target.toml`. Gunakan `--repo OWNER/REPO OWNER/REPO` untuk daftar pilihan, atau impor [contoh TXT](config/repos-example.txt) dari host:
@@ -24,6 +22,18 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
    ```
 
    `--file` menerima path absolut atau relatif terhadap direktori shell. Pisahkan nama repo dengan koma atau baris baru. Daftar TXT hanya dipakai untuk pemanggilan itu; `target.toml` tidak diubah. `add` hanya mendaftarkan sumber, tidak mengambil issue atau menjalankan build.
+4. Bangun dataset untuk semua sumber aktif atau untuk satu repo:
+
+   ```bash
+   ./pipeline run all
+   ./pipeline run --repo OWNER/REPO
+   ```
+
+   `run` menyiapkan mirror Git, memeriksa pin, mengambil issue tanpa batas halaman, mencocokkan ID REST–Search tiap bulan, lalu membekukan churn, metrik, dan outcome. Repo harus ada di `target.toml` dan punya aturan di `bug-report-labels.toml`. Pin studi yang cocok dengan periode didahulukan, lalu `--ref` (satu repo), lalu aturan tanggal. Jika pin tidak valid atau coverage tidak cocok, dataset baru tidak diterbitkan.
+
+   Antrean berjalan selama CLI hidup. Default maksimal lima worker; `--workers 1` menurunkan paralelisme. Batas 600 detik per repo mulai saat worker dijalankan, bukan saat masuk antrean. Jika satu repo gagal atau timeout, repo lain tetap berjalan. Hasil JSON memuat status, tahap terakhir, error atau ID dataset; exit code 1 berarti ada repo yang tidak selesai. GitHub Search membatasi 1.000 hasil per bulan; kecocokan ID bukan jaminan sensus historis.
+
+   Ulangi repo yang gagal dengan `./pipeline run --repo OWNER/REPO`. Checkpoint issue yang belum selesai dipakai kembali; bila baseline selesai, ingestion berikutnya incremental. Jika repo besar memang butuh waktu lebih lama, gunakan misalnya `--timeout 1200`. Bulan dengan churn atau metrik parsial tercantum di `partial_code_months`, bukan dianggap nol.
 
 Registri baru kosong. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. Setelah `make up`, `./pipeline` dan `pipeline` menjalankan worker yang sama lewat `podman-compose -p longitudinal run --rm -T --no-deps worker`. Pemanggilan CLI tidak memulai ulang layanan; data tetap di volume PostgreSQL.
 

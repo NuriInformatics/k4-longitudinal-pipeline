@@ -66,6 +66,14 @@ def resolve_tip(git_dir: Path, ref: str) -> str:
     return _sha(tip.decode().strip())
 
 
+def require_complete_objects(git_dir: Path, tip: str) -> None:
+    _git(git_dir, "rev-list", "--objects", "--missing=error", _sha(tip), discard=True)
+
+
+def retain_pin(git_dir: Path, tip: str) -> None:
+    _git(git_dir, "update-ref", f"refs/pipeline/pins/{_sha(tip)}", tip)
+
+
 def first_parent_dates(git_dir: Path, tip: str) -> list[tuple[str, datetime]]:
     lines = _git(git_dir, "rev-list", "--first-parent", "--timestamp", _sha(tip))
     try:
@@ -220,27 +228,35 @@ def _sha(value: str) -> str:
 
 # Never fetch missing objects or include Git stderr, which may contain private paths.
 def _git(
-    git_dir: Path, command: str, *args: str, attr_source: str | None = None
+    git_dir: Path,
+    command: str,
+    *args: str,
+    attr_source: str | None = None,
+    discard: bool = False,
 ) -> bytes:
     attributes = [] if attr_source is None else [f"--attr-source={attr_source}"]
     try:
-        return subprocess.run(
-            [
-                "git",
-                "--no-replace-objects",
-                "--no-lazy-fetch",
-                *attributes,
-                f"--git-dir={git_dir}",
-                command,
-                *args,
-            ],
-            cwd="/",
-            env=_GIT_ENV,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            check=True,
-            timeout=120,
-        ).stdout
+        return (
+            subprocess.run(
+                [
+                    "git",
+                    "--no-replace-objects",
+                    "--no-lazy-fetch",
+                    *attributes,
+                    f"--git-dir={git_dir}",
+                    command,
+                    *args,
+                ],
+                cwd="/",
+                env=_GIT_ENV,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL if discard else subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=120,
+            ).stdout
+            or b""
+        )
     except (OSError, subprocess.SubprocessError):
         raise GitHistoryError(
             f"Git {command} failed for the local repository"

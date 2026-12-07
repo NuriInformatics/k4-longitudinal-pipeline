@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from psycopg import Connection
 from psycopg.rows import DictRow
 
@@ -69,6 +71,39 @@ def blocking_run(db: Connection[DictRow], repository: str) -> dict | None:
         """,
         (repository,),
     ).fetchone()
+
+
+def latest_issue_run(
+    db: Connection[DictRow], study_id: UUID, repository: str
+) -> dict | None:
+    return db.execute(
+        """
+        SELECT id, mode, status FROM pipeline.runs
+        WHERE study_id = %s AND lower(configuration->>'repository') = lower(%s)
+          AND mode IN ('initial', 'incremental')
+        ORDER BY started_at DESC, id DESC
+        LIMIT 1
+        """,
+        (study_id, repository),
+    ).fetchone()
+
+
+def fail_interrupted_issue_run(
+    db: Connection[DictRow], run_id: UUID, repository: str, reason: str
+) -> None:
+    db.execute(
+        """
+        WITH interrupted AS (
+            UPDATE pipeline.runs SET status = 'failed'
+            WHERE id = %s AND lower(configuration->>'repository') = lower(%s)
+              AND status = 'running' AND mode IN ('initial', 'incremental')
+            RETURNING id
+        )
+        UPDATE pipeline.tasks SET status = 'failed', error = %s
+        WHERE run_id IN (SELECT id FROM interrupted) AND status = 'running'
+        """,
+        (run_id, repository, reason),
+    )
 
 
 def conflicting_repository(

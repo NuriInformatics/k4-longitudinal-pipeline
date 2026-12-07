@@ -25,6 +25,7 @@ from app.pipeline.runs.runs import (
     create_run,
     status,
 )
+from app.pipeline.runs.scheduler import run_queue
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,6 +33,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if getattr(args, "max_pages", 0) < 0:
         parser.error("--max-pages tidak boleh negatif")
+    if args.command == "run":
+        if args.timeout <= 0:
+            parser.error("--timeout harus positif")
+        if args.scope == "all" and args.ref is not None:
+            parser.error("--ref hanya bisa dipakai dengan --repo")
 
     try:
         if args.command == "validate":
@@ -56,6 +62,10 @@ def main(argv: list[str] | None = None) -> int:
             result = sources.add_sources(repositories)
         elif args.command == "list":
             result = sources.list_sources()
+        elif args.command == "run":
+            result = run_queue(args.repo, args.ref, args.workers, args.timeout)
+            print_json(result)
+            return int(any(row["status"] != "completed" for row in result["results"]))
         elif args.command == "runs":
             result = sources.list_runs(args.repo)
         elif args.command == "remove":

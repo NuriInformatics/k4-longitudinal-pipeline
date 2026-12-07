@@ -1,3 +1,4 @@
+import time
 from calendar import monthrange
 from datetime import UTC, date, datetime
 from http import HTTPStatus
@@ -7,20 +8,27 @@ import requests
 from app.helpers import constants
 from app.ingestion.github_fields import positive_id, timestamp
 from app.ingestion.transport.github import github_session
-from app.ingestion.transport.github_retry import GitHubError
+from app.ingestion.transport.github_retry import GitHubError, response_retry_delay
+from app.ingestion.transport.rate_limit import GitHubCooldown
 
 _PAGE_SIZE = 100
 _MAX_RESULTS = 1000
 
 
-def search_issue_ids(repository: str, month: date, repository_id: int) -> set[int]:
+def search_issue_ids(
+    repository: str,
+    month: date,
+    repository_id: int,
+    *,
+    cooldown: GitHubCooldown | None = None,
+) -> set[int]:
     last_day = month.replace(day=monthrange(month.year, month.month)[1])
     query = f"repo:{repository} is:issue created:{month}..{last_day}"
     found = set()
     expected = None
     with github_session() as session:
         for page in range(1, _MAX_RESULTS // _PAGE_SIZE + 1):
-            payload = _search_page(session, query, page)
+            payload = _search_page(session, query, page, cooldown)
             total = payload.get("total_count")
             items = payload.get("items")
             if (
@@ -50,9 +58,35 @@ def search_issue_ids(repository: str, month: date, repository_id: int) -> set[in
     raise GitHubError("GitHub Search issue pagination did not finish")
 
 
-def _search_page(session: requests.Session, query: str, page: int) -> dict:
+def _search_page(
+    session: requests.Session, query: str, page: int, cooldown: GitHubCooldown | None
+) -> dict:
+    attempts = 4 if cooldown else 1
+    for attempt in range(attempts):
+        if cooldown and not cooldown.wait(constants.DEFAULT_RUN_TIMEOUT):
+            raise GitHubError("GitHub cooldown exceeds the search budget")
+        response = _request_search(session, query, page)
+        if response.status_code == HTTPStatus.OK:
+            return _search_payload(response)
+        if cooldown is None:
+            raise GitHubError(f"GitHub Search HTTP {response.status_code}")
+        delay = response_retry_delay(
+            response,
+            attempt,
+            attempts,
+            constants.DEFAULT_RUN_TIMEOUT,
+            cooldown,
+            raw_recorded=False,
+        )
+        time.sleep(delay)
+    raise GitHubError("GitHub Search did not complete")
+
+
+def _request_search(
+    session: requests.Session, query: str, page: int
+) -> requests.Response:
     try:
-        response = session.get(
+        return session.get(
             f"{constants.GITHUB_API_URL}/search/issues",
             params={
                 "q": query,
@@ -64,11 +98,15 @@ def _search_page(session: requests.Session, query: str, page: int) -> dict:
             timeout=(10, 30),
             allow_redirects=False,
         )
-        if response.status_code != HTTPStatus.OK:
-            raise GitHubError(f"GitHub Search HTTP {response.status_code}")
+    except requests.RequestException:
+        raise GitHubError("GitHub Search request failed") from None
+
+
+def _search_payload(response: requests.Response) -> dict:
+    try:
         payload = response.json()
-    except (requests.RequestException, ValueError):
-        raise GitHubError("GitHub Search request or JSON decoding failed") from None
+    except ValueError:
+        raise GitHubError("GitHub Search JSON decoding failed") from None
     if not isinstance(payload, dict):
         raise GitHubError("Unexpected GitHub Search response shape")
     return payload

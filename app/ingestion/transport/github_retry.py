@@ -20,6 +20,8 @@ def response_retry_delay(
     max_attempts: int,
     max_wait: int,
     cooldown=None,
+    *,
+    raw_recorded: bool = True,
 ) -> float:
     status_code = response.status_code
     limited = _is_rate_limited(response)
@@ -30,7 +32,8 @@ def response_retry_delay(
         HTTPStatus.GATEWAY_TIMEOUT,
     }
     if not retryable or attempt + 1 == max_attempts:
-        raise GitHubError(f"GitHub HTTP {status_code}; raw response recorded")
+        suffix = "; raw response recorded" if raw_recorded else ""
+        raise GitHubError(f"GitHub HTTP {status_code}{suffix}")
 
     delay = backoff(attempt)
     if limited:

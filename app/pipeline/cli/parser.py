@@ -24,6 +24,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="Baca daftar repo dipisah koma atau baris baru",
     )
     commands.add_parser("list", help="Lihat sumber aktif dan nonaktif")
+    run = commands.add_parser(
+        "run", help="Bangun dataset untuk satu repo atau semua sumber aktif"
+    )
+    selection = run.add_mutually_exclusive_group(required=True)
+    selection.add_argument("scope", nargs="?", choices=["all"])
+    selection.add_argument("--repo", metavar="OWNER/REPO")
+    run.add_argument("--ref", help="SHA atau ref Git untuk satu repo")
+    run.add_argument(
+        "--workers",
+        type=int,
+        choices=range(1, constants.WORKER_SLOTS + 1),
+        default=constants.WORKER_SLOTS,
+    )
+    run.add_argument(
+        "--timeout",
+        type=int,
+        default=constants.DEFAULT_RUN_TIMEOUT,
+        metavar="SECONDS",
+        help=f"Batas waktu per repo (default: {constants.DEFAULT_RUN_TIMEOUT} detik)",
+    )
     runs = commands.add_parser("runs", help="Lihat riwayat run satu repo")
     runs.add_argument("--repo", required=True, metavar="OWNER/REPO")
     remove = commands.add_parser(

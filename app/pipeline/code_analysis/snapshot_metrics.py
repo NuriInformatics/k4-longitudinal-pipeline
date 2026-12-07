@@ -9,15 +9,13 @@ from psycopg.rows import DictRow
 from app.code_analysis import git, metrics
 from app.code_analysis.churn import monthly_churn
 from app.config import load_bug_report_labels, load_study
-from app.database import pipeline as pipeline_repo
 from app.database.code_analysis import git_history as history_repo
 from app.database.code_analysis import snapshot_metrics as metrics_repo
-from app.database.connection import connect
 from app.database.github import operational
 from app.pipeline.datasets.issue_audit import IssueAudit
 from app.pipeline.datasets.issue_coverage import IssueCoverage
 from app.pipeline.datasets.monthly_dataset import build_version
-from app.pipeline.runs.runner import WorkerBusy
+from app.pipeline.runs.runner import repository_session
 
 
 def store_metrics(
@@ -28,6 +26,8 @@ def store_metrics(
     versioned: bool = False,
     audits: tuple[IssueAudit, ...] = (),
     coverage: tuple[IssueCoverage, ...] = (),
+    pin: dict | None = None,
+    locked_db: Connection[DictRow] | None = None,
 ) -> dict:
     study = load_study()
     git_dir, pathspecs, plan = metrics.prepare_metrics(study, repository, path, ref)
@@ -37,15 +37,15 @@ def store_metrics(
         json.dumps(configuration, sort_keys=True).encode()
     ).hexdigest()
     results = {}
-    with connect(autocommit=True) as db:
-        if not pipeline_repo.try_repository_lock(db, repository):
-            raise WorkerBusy("Repository is in use; retry snapshot metrics later")
+    with repository_session(repository, locked_db) as db:
         repository_id = operational.require_repository_id(db, repository)
         for sha in metrics.snapshot_shas(plan["snapshots"]):
             results[sha] = _store_snapshot(
                 db, repository_id, git_dir, sha, configuration, fingerprint
             )
         result = {**plan, "config_hash": fingerprint, "snapshot_metrics": results}
+        if pin is not None:
+            result["pin"] = pin
         if versioned:
             history = git.first_parent_dates(git_dir, plan["tip_sha"])
             churn = monthly_churn(

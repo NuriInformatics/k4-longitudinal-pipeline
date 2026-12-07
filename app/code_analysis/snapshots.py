@@ -34,13 +34,7 @@ def select_month_ends(
     history: list[tuple[str, datetime]], start: date, end_exclusive: date
 ) -> list[dict]:
     snapshots = []
-    month = start
-    while month < end_exclusive:
-        next_month = (
-            date(month.year + 1, 1, 1)
-            if month.month == 12
-            else date(month.year, month.month + 1, 1)
-        )
+    for month, next_month in month_windows(start, end_exclusive):
         cutoff = datetime.combine(next_month, time.min, UTC)
         sha, committed_at = next(
             ((sha, stamp) for sha, stamp in history if stamp < cutoff),
@@ -54,5 +48,16 @@ def select_month_ends(
                 "status": "selected" if sha else "no_eligible_commit",
             }
         )
-        month = next_month
     return snapshots
+
+
+def month_windows(start: date, end_exclusive: date):
+    month = start
+    while month < end_exclusive:
+        following = (
+            date(month.year + 1, 1, 1)
+            if month.month == 12
+            else date(month.year, month.month + 1, 1)
+        )
+        yield month, following
+        month = following

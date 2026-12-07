@@ -139,7 +139,17 @@ class PullRequestIngestionTests(unittest.TestCase):
         get.side_effect = [response(METADATA), response([OPEN], next_url)]
         output, errors = io.StringIO(), io.StringIO()
         with redirect_stdout(output), redirect_stderr(errors):
-            result = main(["pull-requests", "--repo", REPOSITORY, "--page-size", "1"])
+            result = main(
+                [
+                    "pull-requests",
+                    "--repo",
+                    REPOSITORY,
+                    "--page-size",
+                    "1",
+                    "--max-pages",
+                    "1",
+                ]
+            )
         self.assertEqual(result, 0, errors.getvalue())
         run = json.loads(output.getvalue())
         self.assertEqual(run["status"], "paused")

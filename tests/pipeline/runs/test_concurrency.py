@@ -3,6 +3,7 @@ import subprocess
 import sys
 import time
 import unittest
+from contextlib import ExitStack
 from select import select
 
 from app.database import pipeline as pipeline_repo
@@ -30,15 +31,13 @@ class ConcurrencyTests(unittest.TestCase):
     def setUpClass(cls):
         prepare_test_database()
 
-    def test_two_worker_slots_are_available_and_a_third_is_rejected(self):
-        with (
-            connect(autocommit=True) as first,
-            connect(autocommit=True) as second,
-            connect(autocommit=True) as third,
-        ):
-            self.assertTrue(pipeline_repo.try_worker_slot(first))
-            self.assertTrue(pipeline_repo.try_worker_slot(second))
-            self.assertFalse(pipeline_repo.try_worker_slot(third))
+    def test_five_worker_slots_are_available_and_a_sixth_is_rejected(self):
+        with ExitStack() as stack:
+            for _ in range(5):
+                db = stack.enter_context(connect(autocommit=True))
+                self.assertTrue(pipeline_repo.try_worker_slot(db))
+            db = stack.enter_context(connect(autocommit=True))
+            self.assertFalse(pipeline_repo.try_worker_slot(db))
 
     def test_repository_lock_excludes_another_worker_until_connection_closes(self):
         with connect(autocommit=True) as first, connect(autocommit=True) as second:
@@ -53,8 +52,10 @@ class ConcurrencyTests(unittest.TestCase):
 
     def test_locks_are_released_when_lock_holder_exits_on_signal(self):
         for signum in (signal.SIGKILL, signal.SIGTERM):
-            with self.subTest(signal=signum.name), connect(autocommit=True) as other:
-                self.assertTrue(pipeline_repo.try_worker_slot(other))
+            with self.subTest(signal=signum.name), ExitStack() as stack:
+                for _ in range(4):
+                    other = stack.enter_context(connect(autocommit=True))
+                    self.assertTrue(pipeline_repo.try_worker_slot(other))
                 with subprocess.Popen(
                     [sys.executable, "-c", HOLD_LOCKS, REPOSITORY],
                     stdin=subprocess.PIPE,

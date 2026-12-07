@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from http import HTTPStatus
 from uuid import UUID
 
@@ -32,15 +33,17 @@ def execute(
     run_id: str | UUID,
     max_pages: int = constants.DEFAULT_PILOT_MAX_PAGES,
     fail_after_raw: bool = False,
+    *,
+    locked_db: Connection[DictRow] | None = None,
 ) -> dict:
     if max_pages < 0:
         raise ValueError("max_pages cannot be negative")
-    with connect(autocommit=True) as lock:
-        current = status(run_id)
-        if current["status"] == "completed":
-            return current
-
-        _acquire_locks(lock, current["configuration"]["repository"])
+    current = status(run_id)
+    if current["status"] == "completed":
+        return current
+    with repository_session(
+        current["configuration"]["repository"], locked_db, worker=True
+    ):
         current = status(run_id)
         if current["status"] == "completed":
             return current
@@ -56,12 +59,19 @@ def execute(
     return status(run_id)
 
 
-# One repository per worker; two global slots cap concurrent GitHub requests.
-def _acquire_locks(lock: Connection[DictRow], repository: str) -> None:
-    if not pipeline_repo.try_repository_lock(lock, repository):
-        raise WorkerBusy("Repository is in use; resume the same run later")
-    if not pipeline_repo.try_worker_slot(lock):
-        raise WorkerBusy("Both worker slots are busy; resume the same run later")
+@contextmanager
+def repository_session(
+    repository: str, locked_db: Connection[DictRow] | None = None, *, worker=False
+):
+    if locked_db is not None:
+        yield locked_db
+        return
+    with connect(autocommit=True) as db:
+        if not pipeline_repo.try_repository_lock(db, repository):
+            raise WorkerBusy("Repository is in use; retry later")
+        if worker and not pipeline_repo.try_worker_slot(db):
+            raise WorkerBusy("All worker slots are busy; retry later")
+        yield db
 
 
 def _run_pending_tasks(current: dict, max_pages: int, fail_after_raw: bool) -> None:
