@@ -1,5 +1,22 @@
 #!/bin/sh
 set -eu
-launcher=$(readlink -f -- "$0")
-cd "$(dirname -- "$launcher")"
-exec podman-compose -p longitudinal run --rm -T --no-deps worker "$@"
+
+run_worker() {
+    launcher=$(readlink -f -- "$0")
+    cd "$(dirname -- "$launcher")"
+    exec podman-compose -p longitudinal run --rm -T --no-deps worker "$@"
+}
+
+if [ "${1-}" = add ] && [ "${2-}" = --file ]; then
+    if [ "$#" -ne 3 ]; then
+        printf '%s\n' 'Gunakan: pipeline add --file PATH' >&2
+        exit 2
+    fi
+    if [ ! -f "$3" ] || [ ! -r "$3" ]; then
+        printf '%s\n' 'File daftar repo tidak ditemukan atau tidak dapat dibaca.' >&2
+        exit 1
+    fi
+    run_worker add --stdin < "$3"
+fi
+
+run_worker "$@"

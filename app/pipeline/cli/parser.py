@@ -14,6 +14,7 @@ def build_parser() -> argparse.ArgumentParser:
     add = commands.add_parser(
         "add",
         help="Daftarkan repo publik (default: repositories di config/target.toml)",
+        epilog="Dari launcher host: pipeline add --file PATH",
     )
     add_input = add.add_mutually_exclusive_group()
     add_input.add_argument("--repo", nargs="+", metavar="OWNER/REPO")
