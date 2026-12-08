@@ -11,6 +11,7 @@ from app.database import sources as sources_repo
 from app.database.connection import connect
 from app.helpers import constants
 from app.helpers.output import print_json
+from app.helpers.retry import RetryBudgetExhausted
 from app.ingestion.transport.github_retry import GitHubError
 from app.ingestion.transport.rate_limit import GitHubCooldown
 from app.pipeline.code_analysis.git_history import ingest_history
@@ -25,7 +26,9 @@ from app.pipeline.sources import SourceError, require_active_source
 from app.pipeline.studies import find_study_id
 
 
-def run_repository(repository: str, ref: str | None) -> dict:
+def run_repository(
+    repository: str, ref: str | None, retry_seconds: int = constants.DEFAULT_RUN_TIMEOUT
+) -> dict:
     _progress("validate")
     study = load_study()
     repository = _study_repository(study, repository)
@@ -34,9 +37,21 @@ def run_repository(repository: str, ref: str | None) -> dict:
         with db.transaction():
             source = require_active_source(db, repository)
         _progress("git_mirror")
-        path = mirror.update_mirror(repository)
+        path = mirror.update_mirror(
+            repository,
+            retry_seconds=retry_seconds,
+            progress=_retry_logger("git_mirror"),
+        )
         _progress("study_pin")
-        selection = pin.resolve_pin(study, repository, source["github_id"], path, ref)
+        selection = pin.resolve_pin(
+            study,
+            repository,
+            source["github_id"],
+            path,
+            ref,
+            cooldown=GitHubCooldown(partial(_progress, "study_pin")),
+            retry_seconds=retry_seconds,
+        )
         tip = selection["tip_sha"]
 
         _progress("ingest_issues")
@@ -47,12 +62,15 @@ def run_repository(repository: str, ref: str | None) -> dict:
             max_pages=0,
             locked_db=db,
             progress=partial(_progress, "ingest_issues"),
+            retry_seconds=retry_seconds,
         )
         if ingested["status"] != "completed":
             raise SourceError("Ingestion issue belum selesai")
 
-        activity = collect_activity(db, repository, study, str(run_id), _progress)
-        coverage = _collect_coverage(repository, study)
+        activity = collect_activity(
+            db, repository, study, str(run_id), _progress, retry_seconds
+        )
+        coverage = _collect_coverage(repository, study, retry_seconds)
 
         _progress("git_history")
         ingest_history(repository, path, tip, locked_db=db)
@@ -97,13 +115,19 @@ def _study_repository(study: Study, repository: str) -> str:
     raise SourceError("Repo aktif belum tercantum di config/target.toml")
 
 
-def _collect_coverage(repository: str, study: Study) -> tuple[IssueCoverage, ...]:
+def _collect_coverage(
+    repository: str, study: Study, retry_seconds: int
+) -> tuple[IssueCoverage, ...]:
     coverage = []
     for month, _ in month_windows(study.start, study.end_exclusive):
         progress = partial(_progress, "verify_issue_coverage", month=month.isoformat())
         progress()
         cooldown = GitHubCooldown(progress)
-        coverage.append(collect_issue_month(repository, month, cooldown=cooldown))
+        coverage.append(
+            collect_issue_month(
+                repository, month, cooldown=cooldown, retry_seconds=retry_seconds
+            )
+        )
     return tuple(coverage)
 
 
@@ -121,15 +145,29 @@ def _issue_run(repository: str, study: Study) -> str | UUID:
     return create_run(repository, page_size=constants.ISSUE_PAGE_SIZES[-1], mode=mode)
 
 
-def _progress(stage: str, **fields: str) -> None:
+def _retry_logger(stage: str):
+    def report(state: str, **fields):
+        _progress(stage, state=state, **fields)
+
+    return report
+
+
+def _progress(stage: str, **fields) -> None:
     print(json.dumps({"stage": stage, **fields}), file=sys.stderr, flush=True)
 
 
 def main() -> None:
     try:
+        repository, retry_seconds, *refs = sys.argv[1:]
         result = run_repository(
-            sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else None
+            repository, refs[0] if refs else None, int(retry_seconds)
         )
+    except RetryBudgetExhausted as error:
+        result = {
+            "status": "failed",
+            "reason": "retry_budget_exhausted",
+            "error": str(error),
+        }
     except (
         BugLabelConfigError,
         git.GitHistoryError,

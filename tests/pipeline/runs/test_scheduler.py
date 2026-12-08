@@ -22,7 +22,7 @@ class SchedulerTests(unittest.TestCase):
             patch("app.pipeline.cli.main.load_environment"),
             patch(
                 "app.pipeline.cli.main.run_queue",
-                return_value={"results": [{"status": "timeout"}]},
+                return_value={"results": [{"status": "failed"}]},
             ) as run,
             redirect_stdout(io.StringIO()),
         ):
@@ -121,25 +121,44 @@ class SchedulerTests(unittest.TestCase):
             results, [{"stage": "ingest_reviews", "page": 2, "status": "completed"}]
         )
 
-    def test_timeout_kills_process_group_and_reports_last_stage(self):
-        run_id = "00000000-0000-0000-0000-000000000001"
+    def test_healthy_worker_can_outlive_retry_budget(self):
+        script = 'import time; time.sleep(1.2); print(\'{"status":"completed"}\')'
+        result = self._run_script(script)
+        self.assertEqual(result["status"], "completed")
+
+    def test_successful_retry_disarms_deadline_without_stage_change(self):
         script = (
-            "import sys, time, subprocess; "
-            f'print(\'{{"stage":"ingest_issues","issue_run_id":"{run_id}"}}\', file=sys.stderr, flush=True); '
+            "import json, sys, time; "
+            'print(json.dumps(dict(stage="ingest_issues", retry_deadline=time.monotonic()+1, '
+            'retry_error="ReadTimeout")), file=sys.stderr, flush=True); '
+            'print(\'{"stage":"ingest_issues","retry_deadline":null}\', file=sys.stderr, flush=True); '
+            'time.sleep(1.2); print(\'{"status":"completed"}\')'
+        )
+        result = self._run_script(script)
+        self.assertEqual(result["status"], "completed")
+
+    def test_error_starts_deadline_and_stalled_retry_fails(self):
+        script = (
+            "import json, subprocess, sys, time; time.sleep(1.2); "
+            'print(json.dumps(dict(stage="ingest_issues", retry_deadline=time.monotonic()+1, '
+            'retry_error="ReadTimeout")), file=sys.stderr, flush=True); '
             "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)"
         )
-        popen = subprocess.Popen
-        with (
-            patch.object(
-                scheduler.subprocess,
-                "Popen",
-                side_effect=lambda _, **kw: popen([sys.executable, "-c", script], **kw),
-            ),
-            patch.object(scheduler, "_record_timeout", return_value=None) as record,
-        ):
-            started = time.monotonic()
-            result = scheduler._run_one("owner/repo", None, 1)
-        self.assertLess(time.monotonic() - started, 5)
-        self.assertEqual(result["status"], "timeout")
+        start = time.monotonic()
+        result = self._run_script(script)
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["reason"], "retry_budget_exhausted")
         self.assertEqual(result["stage"], "ingest_issues")
-        record.assert_called_once_with("owner/repo", run_id)
+        self.assertIn("ReadTimeout", result["error"])
+
+    def _run_script(self, script):
+        popen = subprocess.Popen
+        with patch.object(
+            scheduler.subprocess,
+            "Popen",
+            side_effect=lambda _, **kw: popen([sys.executable, "-c", script], **kw),
+        ) as launch:
+            result = scheduler._run_one("owner/repo", None, 1)
+        self.assertEqual(launch.call_args.args[0][-2:], ["owner/repo", "1"])
+        return result

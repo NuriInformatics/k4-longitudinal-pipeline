@@ -9,7 +9,12 @@ from app.ingestion.transport import revision
 
 
 def resolve_pin(
-    study: Study, repository: str, repository_id: int, path: Path, ref: str | None
+    study: Study,
+    repository: str,
+    repository_id: int,
+    path: Path,
+    ref: str | None,
+    **request_options,
 ) -> dict:
     git_dir = git.open_repository(path, repository)
     cutoff = datetime.combine(study.end_exclusive, time.min, UTC)
@@ -18,10 +23,10 @@ def resolve_pin(
     if configured or ref:
         selected = configured or ref
         tip = git.resolve_tip(git_dir, selected)
-        revision.verify_commit(repository, tip)
+        revision.verify_commit(repository, tip, **request_options)
         method = "config" if configured else "explicit"
     else:
-        branch = revision.default_branch(repository, repository_id)
+        branch = revision.default_branch(repository, repository_id, **request_options)
         selected = f"refs/heads/{branch}"
         head = git.resolve_tip(git_dir, selected)
         tip = next(
@@ -35,7 +40,7 @@ def resolve_pin(
         if tip is None:
             raise git.GitHistoryError("No first-parent commit before the study cutoff")
         until = (cutoff - timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        if revision.commit_at(repository, branch, until) != tip:
+        if revision.commit_at(repository, branch, until, **request_options) != tip:
             raise git.GitHistoryError(
                 "GitHub and local first-parent candidates differ; review lineage and pin explicitly"
             )

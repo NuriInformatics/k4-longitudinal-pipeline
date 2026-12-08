@@ -15,7 +15,11 @@ def verify_issue_month(repository: str, month: date) -> dict:
 
 
 def collect_issue_month(
-    repository: str, month: date, *, cooldown: GitHubCooldown | None = None
+    repository: str,
+    month: date,
+    *,
+    cooldown: GitHubCooldown | None = None,
+    retry_seconds: int | None = None,
 ) -> IssueCoverage:
     study = load_study()
     if (
@@ -45,7 +49,9 @@ def collect_issue_month(
         repository_id = operational.require_repository_id(db, repository)
         observed = dataset_months.study_issue_ids(db, study_id, repository, month)
 
-    found = search_issue_ids(repository, month, repository_id, cooldown=cooldown)
+    found = search_issue_ids(
+        repository, month, repository_id, cooldown=cooldown, retry_seconds=retry_seconds
+    )
     if found != observed:
         raise IssueCoverageError(
             f"Issue ID mismatch for {repository} {month}: "

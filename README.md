@@ -31,13 +31,13 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
 
    `run` menyiapkan mirror Git, memeriksa pin, mengambil issue, event issue, semua halaman PR, dan review PR yang dibuka dalam periode studi. Setelah ID issue REST–Search per bulan cocok, pipeline membekukan churn, metrik kode, aktivitas, dan outcome. Repo harus ada di `target.toml` dan punya aturan di `bug-report-labels.toml`. Pin studi yang cocok dengan periode didahulukan, lalu `--ref` (satu repo), lalu aturan tanggal. Jika pin tidak valid atau ID issue tidak cocok, dataset baru tidak diterbitkan.
 
-   Antrean berjalan selama CLI hidup. Default maksimal lima worker; `--workers 1` menurunkan paralelisme. Batas 600 detik per repo mencakup seluruh job, bukan waktu menunggu antrean. Jika satu repo gagal atau timeout, repo lain tetap berjalan. Log live di stderr menampilkan tahap, halaman/bulan, retry, dan cooldown; stdout tetap JSON. Untuk menyimpan dan melihat log sekaligus di Bash:
+   Antrean berjalan selama CLI hidup. Maksimal lima worker, satu per repo. Tidak ada batas 10 menit untuk job yang berjalan normal. `--retry-timeout` (alias `--timeout`) mengatur jatah retry dalam detik, default 600. Jatah mulai saat operasi jaringan mengalami error sementara dan berhenti saat fetch Git atau request GitHub yang gagal itu berhasil. Kesalahan permanen seperti SHA salah atau HTTP 401 langsung gagal. Repo berstatus `failed` jika jatah habis; slotnya diberikan ke repo berikutnya. Log live di stderr menampilkan tahap, halaman/bulan, retry, dan cooldown; stdout tetap JSON. Untuk menyimpan dan melihat log sekaligus di Bash:
 
    ```bash
-   ./pipeline run --repo OWNER/REPO --timeout 1800 > hasil.json 2> >(tee pipeline-run.log >&2)
+   ./pipeline run --repo OWNER/REPO > hasil.json 2> >(tee pipeline-run.log >&2)
    ```
 
-   Exit code 1 berarti ada repo yang tidak selesai. Ulangi `run --repo` untuk melanjutkan checkpoint issue, event, PR, dan review; setelah dataset berhasil dibekukan, pengambilan issue berikutnya incremental. Terutama untuk repo besar, review per PR bisa melampaui 600 detik. GitHub Search membatasi 1.000 hasil per bulan. Kecocokan ID bukan sensus historis; metrik event, PR, dan review tetap `observed_*` dengan cakupan tidak terverifikasi. Median tanpa observasi dan metrik kode parsial tidak dianggap nol.
+   Exit code 1 berarti ada repo yang tidak selesai. Ulangi `run --repo` untuk melanjutkan checkpoint issue, event, PR, dan review; setelah dataset berhasil dibekukan, pengambilan issue berikutnya incremental. Repo besar dapat melewati 600 detik selama masih berjalan normal. GitHub Search membatasi 1.000 hasil per bulan. Kecocokan ID bukan sensus historis; metrik event, PR, dan review tetap `observed_*` dengan cakupan tidak terverifikasi. Median tanpa observasi dan metrik kode parsial tidak dianggap nol.
 
 Registri baru kosong. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. Setelah `make up`, `./pipeline` dan `pipeline` menjalankan worker yang sama lewat `podman-compose -p longitudinal run --rm -T --no-deps worker`. Pemanggilan CLI tidak memulai ulang layanan; data tetap di volume PostgreSQL.
 

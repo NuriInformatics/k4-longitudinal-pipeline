@@ -1,7 +1,5 @@
-import time
 from calendar import monthrange
 from datetime import UTC, date, datetime
-from http import HTTPStatus
 
 import requests
 
@@ -10,8 +8,8 @@ from app.ingestion.github_fields import positive_id, timestamp
 from app.ingestion.transport.github import github_session
 from app.ingestion.transport.github_retry import (
     GitHubError,
-    backoff,
-    response_retry_delay,
+    request_timeout,
+    request_with_retries,
 )
 from app.ingestion.transport.rate_limit import GitHubCooldown
 
@@ -25,6 +23,7 @@ def search_issue_ids(
     repository_id: int,
     *,
     cooldown: GitHubCooldown | None = None,
+    retry_seconds: int | None = None,
 ) -> set[int]:
     last_day = month.replace(day=monthrange(month.year, month.month)[1])
     query = f"repo:{repository} is:issue created:{month}..{last_day}"
@@ -32,7 +31,7 @@ def search_issue_ids(
     expected = None
     with github_session() as session:
         for page in range(1, _MAX_RESULTS // _PAGE_SIZE + 1):
-            payload = _search_page(session, query, page, cooldown)
+            payload = _search_page(session, query, page, cooldown, retry_seconds)
             total = payload.get("total_count")
             items = payload.get("items")
             if (
@@ -63,62 +62,36 @@ def search_issue_ids(
 
 
 def _search_page(
-    session: requests.Session, query: str, page: int, cooldown: GitHubCooldown | None
+    session: requests.Session,
+    query: str,
+    page: int,
+    cooldown: GitHubCooldown | None,
+    retry_seconds: int | None,
 ) -> dict:
-    attempts = 4 if cooldown else 1
-    for attempt in range(attempts):
-        if cooldown and not cooldown.wait(constants.DEFAULT_RUN_TIMEOUT):
-            raise GitHubError("GitHub cooldown exceeds the search budget")
+    def request(remaining, attempt):
         if cooldown is not None:
-            cooldown.report("github_search", page=page, attempt=attempt + 1)
-        try:
-            response = _request_search(session, query, page)
-        except requests.RequestException as error:
-            error_type = type(error).__name__
-            if attempt + 1 == attempts:
-                raise GitHubError(
-                    f"GitHub Search network failure ({error_type})"
-                ) from None
-            delay = backoff(attempt)
-            cooldown.report(
-                "github_network_retry",
-                network_error=error_type,
-                attempt=attempt + 1,
-                wait_seconds=round(delay, 1),
-            )
-            time.sleep(delay)
-            continue
-        if response.status_code == HTTPStatus.OK:
-            return _search_payload(response)
-        if cooldown is None:
-            raise GitHubError(f"GitHub Search HTTP {response.status_code}")
-        delay = response_retry_delay(
-            response,
-            attempt,
-            attempts,
-            constants.DEFAULT_RUN_TIMEOUT,
-            cooldown,
-            raw_recorded=False,
+            cooldown.report("github_search", page=page, attempt=attempt)
+        return session.get(
+            f"{constants.GITHUB_API_URL}/search/issues",
+            params={
+                "q": query,
+                "sort": "created",
+                "order": "asc",
+                "per_page": _PAGE_SIZE,
+                "page": page,
+            },
+            timeout=request_timeout(30, remaining),
+            allow_redirects=False,
         )
-        time.sleep(delay)
-    raise GitHubError("GitHub Search did not complete")
 
-
-def _request_search(
-    session: requests.Session, query: str, page: int
-) -> requests.Response:
-    return session.get(
-        f"{constants.GITHUB_API_URL}/search/issues",
-        params={
-            "q": query,
-            "sort": "created",
-            "order": "asc",
-            "per_page": _PAGE_SIZE,
-            "page": page,
-        },
-        timeout=(10, 30),
-        allow_redirects=False,
+    response = request_with_retries(
+        request,
+        max_attempts=4 if cooldown else 1,
+        max_wait=retry_seconds or constants.DEFAULT_RUN_TIMEOUT,
+        cooldown=cooldown,
+        retry_seconds=retry_seconds,
     )
+    return _search_payload(response)
 
 
 def _search_payload(response: requests.Response) -> dict:

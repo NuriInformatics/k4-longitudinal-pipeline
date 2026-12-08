@@ -38,11 +38,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=constants.WORKER_SLOTS,
     )
     run.add_argument(
+        "--retry-timeout",
         "--timeout",
+        dest="timeout",
         type=int,
         default=constants.DEFAULT_RUN_TIMEOUT,
         metavar="SECONDS",
-        help=f"Batas waktu per repo (default: {constants.DEFAULT_RUN_TIMEOUT} detik)",
+        help=f"Jatah retry sejak error sementara pertama (default: {constants.DEFAULT_RUN_TIMEOUT} detik)",
     )
     runs = commands.add_parser("runs", help="Lihat riwayat run satu repo")
     runs.add_argument("--repo", required=True, metavar="OWNER/REPO")

@@ -62,7 +62,7 @@ def recent_runs(db, repository: str) -> list[dict]:
                ARRAY(SELECT DISTINCT task.resource || COALESCE(' (' || safe_error.error || ')', '')
                      FROM pipeline.tasks AS task
                      CROSS JOIN LATERAL (SELECT CASE
-                         WHEN task.error ~ '^(GitHubError|Timeout|ReadTimeout|ConnectTimeout|ConnectionError|HTTP [1-5][0-9]{2}|InjectedFailure)$'
+                         WHEN task.error ~ '^(GitHubError|RetryBudgetExhausted|Timeout|ReadTimeout|ConnectTimeout|ConnectionError|HTTP [1-5][0-9]{2}|InjectedFailure)$'
                          THEN task.error END AS error) AS safe_error
                      WHERE task.run_id = run.id AND task.status = 'failed'
                      ORDER BY 1) AS failures

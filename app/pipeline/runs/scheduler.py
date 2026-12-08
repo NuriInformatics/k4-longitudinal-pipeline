@@ -34,7 +34,7 @@ def run_queue(
         raise SourceError(str(error)) from None
     results = _dispatch(repositories, ref, workers, timeout)
     return {
-        "timeout_seconds": timeout,
+        "retry_budget_seconds": timeout,
         "workers": min(workers, len(repositories)),
         "results": [results[name] for name in repositories],
     }
@@ -46,7 +46,7 @@ def _dispatch(
     results = {}
     _log(
         "queue",
-        f"{len(repositories)} repos, {min(workers, len(repositories))} workers, {timeout}s per repo",
+        f"{len(repositories)} repos, {min(workers, len(repositories))} workers, {timeout}s retry budget after transient failure",
     )
     with ThreadPoolExecutor(max_workers=min(workers, len(repositories))) as pool:
         pending = {
@@ -58,13 +58,11 @@ def _dispatch(
             results[name] = {"repository": name, **result}
             detail = f": {result['error']}" if "error" in result else ""
             _log(name, f"{result['status']} ({result['stage']}){detail}")
-            if note := result.get("recovery_note"):
-                _log(name, note)
     return results
 
 
 def _run_one(repository: str, ref: str | None, timeout: int) -> dict:
-    command = [sys.executable, "-m", "app.pipeline.runs.job", repository]
+    command = [sys.executable, "-m", "app.pipeline.runs.job", repository, str(timeout)]
     if ref is not None:
         command.append(ref)
     try:
@@ -85,19 +83,14 @@ def _run_one(repository: str, ref: str | None, timeout: int) -> dict:
             )
             reader.start()
             try:
-                timed_out = not _wait(process, repository, timeout, state)
+                expired = _wait(process, repository, state)
             finally:
                 _kill_group(process)
                 process.wait()
                 reader.join()
-            if timed_out:
-                result = {"status": "timeout", "error": f"Exceeded {timeout} seconds"}
-                note = _record_timeout(
-                    repository, state.get("active_run_id") or state.get("issue_run_id")
-                )
-                if note is not None:
-                    result["recovery_note"] = note
-                return state | result
+            if expired is not None:
+                return _retry_failure(repository, state, timeout, expired)
+            state.pop("retry_window", None)
             if process.returncode != 0:
                 return state | {
                     "status": "failed",
@@ -129,20 +122,42 @@ def _kill_group(process: subprocess.Popen) -> None:
         pass
 
 
-def _wait(process, repository: str, timeout: int, state: dict) -> bool:
-    start = monotonic()
-    while remaining := max(0, timeout - (monotonic() - start)):
+def _wait(process, repository: str, state: dict) -> str | None:
+    heartbeat = monotonic() + 30
+    while True:
         try:
-            process.wait(timeout=min(remaining, 30))
-            return True
+            process.wait(timeout=0.2)
+            return None
         except subprocess.TimeoutExpired:
-            elapsed = int(monotonic() - start)
-            if elapsed < timeout:
-                _log(
-                    repository,
-                    f"still running ({state['stage']}, {elapsed}s/{timeout}s)",
-                )
-    return process.poll() is not None
+            now = monotonic()
+            window = state.get("retry_window")
+            if window is not None and now >= window[0]:
+                return window[1]
+            if now >= heartbeat:
+                _log(repository, f"still running ({state['stage']})")
+                heartbeat = now + 30
+
+
+def _retry_failure(repository: str, state: dict, seconds: int, error: str) -> dict:
+    result = {key: value for key, value in state.items() if key != "retry_window"}
+    result.update(
+        status="failed",
+        reason="retry_budget_exhausted",
+        error=f"Retry budget of {seconds}s exhausted: {error}",
+    )
+    if run_id := state.get("active_run_id") or state.get("issue_run_id"):
+        try:
+            with connect() as db:
+                if pipeline_repo.try_repository_lock(db, repository):
+                    sources_repo.fail_interrupted_run(
+                        db, UUID(run_id), repository, "RetryBudgetExhausted"
+                    )
+        except Exception as recovery_error:  # noqa: BLE001
+            _log(
+                repository,
+                f"Could not mark interrupted ingestion: {type(recovery_error).__name__}",
+            )
+    return result
 
 
 def _stream_progress(repository: str, progress, state: dict) -> None:
@@ -158,6 +173,12 @@ def _stream_progress(repository: str, progress, state: dict) -> None:
                 for field in tuple(state):
                     if field not in {"stage", "issue_run_id"}:
                         del state[field]
+            if "retry_deadline" in update:
+                deadline = update["retry_deadline"]
+                if deadline is None:
+                    state.pop("retry_window", None)
+                else:
+                    state["retry_window"] = (deadline, update["retry_error"])
             state.update(
                 (key, value)
                 for key, value in update.items()
@@ -177,7 +198,7 @@ def _stream_progress(repository: str, progress, state: dict) -> None:
             detail = " ".join(
                 f"{key}={value}"
                 for key, value in update.items()
-                if key != "stage" and value is not None
+                if key not in {"stage", "retry_deadline"} and value is not None
             )
             _log(repository, f"{update['stage']} {detail}".rstrip())
 
@@ -185,16 +206,3 @@ def _stream_progress(repository: str, progress, state: dict) -> None:
 def _log(repository: str, message: str) -> None:
     timestamp = datetime.now(UTC).isoformat(timespec="seconds")
     print(f"{timestamp} [{repository}] {message}", file=sys.stderr, flush=True)
-
-
-def _record_timeout(repository: str, run_id: str | None) -> str | None:
-    if run_id is None:
-        return None
-    try:
-        with connect() as db:
-            if not pipeline_repo.try_repository_lock(db, repository):
-                return "Could not mark interrupted ingestion; rerun can resume its checkpoint"
-            sources_repo.fail_interrupted_run(db, UUID(run_id), repository, "Timeout")
-    except Exception as error:  # noqa: BLE001
-        return f"Could not mark interrupted ingestion: {type(error).__name__}"
-    return None

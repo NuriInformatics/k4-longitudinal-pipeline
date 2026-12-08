@@ -1,5 +1,4 @@
 import os
-import time
 from http import HTTPStatus
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -11,8 +10,8 @@ from app.ingestion import github_fields
 from app.ingestion.raw import save_response
 from app.ingestion.transport.github_retry import (
     GitHubError,
-    backoff,
-    response_retry_delay,
+    request_timeout,
+    request_with_retries,
 )
 
 _MAX_ATTEMPTS = 4
@@ -157,6 +156,7 @@ def fetch(
     max_attempts: int = _MAX_ATTEMPTS,
     max_wait: int = _MAX_WAIT_SECONDS,
     cooldown=None,
+    retry_seconds: int | None = None,
 ):
     _validated_query(endpoint, repository, repository_id, resource, parent_number)
     return _fetch(
@@ -168,6 +168,7 @@ def fetch(
         max_wait,
         cooldown,
         scoped=parent_number is not None,
+        retry_seconds=retry_seconds,
     )
 
 
@@ -202,33 +203,19 @@ def _fetch(
     *,
     scoped,
     parent_response_id=None,
+    retry_seconds: int | None = None,
 ):
-    if cooldown is not None and not cooldown.wait(max_wait):
-        raise GitHubError("Shared rate-limit cooldown exceeds the safety bound")
-
+    response_id = None
     with github_session() as session:
-        for attempt in range(max_attempts):
-            try:
-                response = session.get(
-                    endpoint, params=params, timeout=(10, 60), allow_redirects=False
-                )
-            except requests.RequestException as error:
-                error_type = type(error).__name__
-                if attempt + 1 == max_attempts:
-                    raise GitHubError(
-                        f"GitHub network request failed after bounded retries ({error_type})"
-                    ) from None
-                delay = backoff(attempt)
-                if cooldown is not None:
-                    cooldown.report(
-                        "github_network_retry",
-                        network_error=error_type,
-                        attempt=attempt + 1,
-                        wait_seconds=round(delay, 1),
-                    )
-                time.sleep(delay)
-                continue
 
+        def request(remaining, _attempt):
+            nonlocal response_id
+            response = session.get(
+                endpoint,
+                params=params,
+                timeout=request_timeout(60, remaining),
+                allow_redirects=False,
+            )
             unavailable = scoped and response.status_code in {
                 HTTPStatus.NOT_FOUND,
                 HTTPStatus.GONE,
@@ -242,15 +229,20 @@ def _fetch(
                 pending=unavailable,
                 parent_response_id=parent_response_id,
             )
-            if response.status_code == HTTPStatus.OK or unavailable:
-                return response_id, response
+            return response
 
-            delay = response_retry_delay(
-                response, attempt, max_attempts, max_wait, cooldown
-            )
-            time.sleep(delay)
-
-    raise GitHubError("GitHub request did not complete")
+        response = request_with_retries(
+            request,
+            max_attempts=max_attempts,
+            max_wait=max_wait,
+            cooldown=cooldown,
+            retry_seconds=retry_seconds,
+            raw_recorded=True,
+            success=(HTTPStatus.OK, HTTPStatus.NOT_FOUND, HTTPStatus.GONE)
+            if scoped
+            else (HTTPStatus.OK,),
+        )
+    return response_id, response
 
 
 def github_session() -> requests.Session:

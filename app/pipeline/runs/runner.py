@@ -37,6 +37,7 @@ def execute(
     *,
     locked_db: Connection[DictRow] | None = None,
     progress: Callable[..., None] | None = None,
+    retry_seconds: int | None = None,
 ) -> dict:
     if max_pages < 0:
         raise ValueError("max_pages cannot be negative")
@@ -52,7 +53,9 @@ def execute(
         with connect() as db:
             pipeline_repo.set_run_status(db, run_id, "running")
         try:
-            _run_pending_tasks(current, max_pages, fail_after_raw, progress)
+            _run_pending_tasks(
+                current, max_pages, fail_after_raw, progress, retry_seconds
+            )
             _finish_run(run_id)
         except Exception:
             with connect() as db:
@@ -76,7 +79,9 @@ def repository_session(
         yield db
 
 
-def _run_pending_tasks(current, max_pages, fail_after_raw, progress) -> None:
+def _run_pending_tasks(
+    current, max_pages, fail_after_raw, progress, retry_seconds
+) -> None:
     configuration = current["configuration"]
     remaining = max_pages
     for task in sorted(
@@ -99,6 +104,7 @@ def _run_pending_tasks(current, max_pages, fail_after_raw, progress) -> None:
             filters=filters,
             expected_repository_id=configuration.get("repository_id"),
             progress=progress,
+            retry_seconds=retry_seconds,
         )
         if is_paged and max_pages:
             remaining -= used
@@ -112,6 +118,7 @@ def process_task(
     filters: dict[str, str | int],
     expected_repository_id: int | None = None,
     progress: Callable[..., None] | None = None,
+    retry_seconds: int | None = None,
 ) -> int:
     task_id = task["id"]
     with connect() as db:
@@ -119,7 +126,13 @@ def process_task(
 
     try:
         task_status, used = _process_pages(
-            task, max_pages, fail_after_raw, filters, expected_repository_id, progress
+            task,
+            max_pages,
+            fail_after_raw,
+            filters,
+            expected_repository_id,
+            progress,
+            retry_seconds,
         )
         if task_status != "unavailable":
             with connect() as db:
@@ -140,6 +153,7 @@ def _process_pages(
     filters: dict[str, str | int],
     expected_repository_id: int | None,
     progress: Callable[..., None] | None,
+    retry_seconds: int | None,
 ) -> tuple[str, int]:
     resource = task["resource"]
     repository = task["repository"]
@@ -167,7 +181,9 @@ def _process_pages(
                 parent=_parent_number(task),
             )
         if not raw:
-            raw = _fetch_page(task, checkpoint, repository_id, fail_after_raw, progress)
+            raw = _fetch_page(
+                task, checkpoint, repository_id, fail_after_raw, progress, retry_seconds
+            )
 
         if _parent_number(task) is not None and raw["http_status"] in {
             HTTPStatus.NOT_FOUND,
@@ -241,6 +257,7 @@ def _fetch_page(
     repository_id: int | None,
     fail_after_raw: bool,
     progress: Callable[..., None] | None,
+    retry_seconds: int | None,
 ) -> dict:
     response_id, _ = fetch(
         task["id"],
@@ -251,6 +268,7 @@ def _fetch_page(
         repository_id=repository_id,
         parent_number=_parent_number(task),
         cooldown=GitHubCooldown(progress),
+        retry_seconds=retry_seconds,
     )
     if fail_after_raw:
         raise InjectedFailure("Controlled failure after raw persistence")

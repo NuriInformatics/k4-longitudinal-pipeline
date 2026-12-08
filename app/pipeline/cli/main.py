@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--max-pages tidak boleh negatif")
     if args.command == "run":
         if args.timeout <= 0:
-            parser.error("--timeout harus positif")
+            parser.error("--retry-timeout harus positif")
         if args.scope == "all" and args.ref is not None:
             parser.error("--ref hanya bisa dipakai dengan --repo")
 

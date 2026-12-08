@@ -174,7 +174,7 @@ class GitHubTests(unittest.TestCase):
                 "app.ingestion.transport.github.save_response",
                 side_effect=["first", "second"],
             ) as save,
-            patch("app.ingestion.transport.github.time.sleep") as wait,
+            patch("app.helpers.retry.sleep") as wait,
         ):
             result, response = fetch(
                 "task", REPOSITORY, ENDPOINT, {}, max_attempts=2, cooldown=cooldown
@@ -209,7 +209,7 @@ class GitHubTests(unittest.TestCase):
             patch.dict("os.environ", {env.GITHUB_TOKEN: DUMMY_TOKEN}),
             patch("requests.Session.get") as get,
             patch("app.ingestion.transport.github.save_response") as save,
-            patch("app.ingestion.transport.github.time.sleep") as wait,
+            patch("app.helpers.retry.sleep") as wait,
         ):
             get.return_value = response
             with self.assertRaisesRegex(GitHubError, "HTTP 403"):

@@ -51,7 +51,7 @@ class IssueSearchTests(unittest.TestCase):
     def test_retries_network_failure_without_logging_exception_text(self):
         cooldown = Mock()
         self.get.side_effect = [ReadTimeout("sensitive request details"), _page(0, [])]
-        with patch("app.ingestion.issues.issue_search.time.sleep"):
+        with patch("app.helpers.retry.sleep"):
             self.assertEqual(
                 search_issue_ids(_REPO, _MONTH, 43, cooldown=cooldown), set()
             )

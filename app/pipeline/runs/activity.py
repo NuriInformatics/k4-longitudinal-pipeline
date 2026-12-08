@@ -20,6 +20,7 @@ def collect_activity(
     study: Study,
     issue_run_id: str,
     progress: Callable[..., None],
+    retry_seconds: int,
 ) -> dict:
     runs = {}
     for mode, stage in (
@@ -49,14 +50,18 @@ def collect_activity(
                 batch_issue_run_id=issue_run_id,
                 **options,
             )
-        runs[mode] = _consume(db, run_id, stage, progress)
+        runs[mode] = _consume(db, run_id, stage, progress, retry_seconds)
     return runs
 
 
-def _consume(db, run_id: UUID | str, stage: str, progress: Callable[..., None]) -> dict:
+def _consume(db, run_id: UUID | str, stage: str, progress, retry_seconds: int) -> dict:
     progress(stage, active_run_id=str(run_id))
     result = execute(
-        run_id, max_pages=0, locked_db=db, progress=partial(progress, stage)
+        run_id,
+        max_pages=0,
+        locked_db=db,
+        progress=partial(progress, stage),
+        retry_seconds=retry_seconds,
     )
     if result["status"] != "completed":
         raise SourceError(f"{stage}: ingestion belum selesai")
