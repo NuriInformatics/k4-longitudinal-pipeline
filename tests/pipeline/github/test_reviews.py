@@ -6,6 +6,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from app.config import load_study
+from app.database import dashboard as dashboard_repo
 from app.database import pipeline as pipeline_repo
 from app.database.connection import connect
 from app.helpers import constants, env
@@ -81,6 +82,20 @@ class ReviewIngestionTests(unittest.TestCase):
         )
         self.assertEqual(self.get.call_args.args[0], _endpoint(1))
         self.assertEqual(self.get.call_args.kwargs["params"], {"per_page": 1})
+        with connect() as db:
+            summary = dashboard_repo.run_task_summary(db, paused["id"])
+        self.assertEqual(
+            summary,
+            [
+                {
+                    "resource": "reviews",
+                    "statuses": {"paused": 1, "pending": 2},
+                    "total": 3,
+                    "processed": 1,
+                    "open_checkpoints": 3,
+                }
+            ],
+        )
 
         self.get.reset_mock()
         self.get.side_effect = [response([REVIEW]), response([])]
@@ -108,6 +123,20 @@ class ReviewIngestionTests(unittest.TestCase):
             [(1, "completed", 2), (2, "completed", 0), (3, "unavailable", 0)],
         )
         self.assertEqual(finished["tasks"][2]["error"], "HTTP 404")
+        with connect() as db:
+            summary = dashboard_repo.run_task_summary(db, finished["id"])
+        self.assertEqual(
+            summary,
+            [
+                {
+                    "resource": "reviews",
+                    "statuses": {"completed": 2, "unavailable": 1},
+                    "total": 3,
+                    "processed": 3,
+                    "open_checkpoints": 0,
+                }
+            ],
+        )
         self.assertEqual(_stored_review(REVIEW["id"])["pull_request_id"], 1061)
         with connect() as db:
             self.assertIsNone(

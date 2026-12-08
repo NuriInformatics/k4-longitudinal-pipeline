@@ -75,16 +75,28 @@ def recent_runs(db, repository: str) -> list[dict]:
     ).fetchall()
 
 
-def run_tasks(db, run_id) -> list[dict]:
+def run_task_summary(db, run_id) -> list[dict]:
     return db.execute(
         """
-        SELECT task.resource, task.status, task.attempts, checkpoint.status AS checkpoint,
-               (SELECT count(*) FROM raw.api_responses AS response
-                WHERE response.task_id = task.id AND response.processing_status = 'processed') AS processed
-        FROM pipeline.tasks AS task
-        LEFT JOIN pipeline.checkpoints AS checkpoint ON checkpoint.task_id = task.id
-        WHERE task.run_id = %s
-        ORDER BY (task.resource <> 'repository'), task.resource, task.id
+        WITH by_status AS (
+            SELECT task.resource, task.status, count(*) AS tasks,
+                   count(*) FILTER (WHERE checkpoint.status IN ('pending', 'running')) AS open_checkpoints,
+                   sum(pages.processed)::bigint AS processed
+            FROM pipeline.tasks AS task
+            LEFT JOIN pipeline.checkpoints AS checkpoint ON checkpoint.task_id = task.id
+            CROSS JOIN LATERAL (
+                SELECT count(*) AS processed FROM raw.api_responses AS response
+                WHERE response.task_id = task.id AND response.processing_status = 'processed'
+            ) AS pages
+            WHERE task.run_id = %s
+            GROUP BY task.resource, task.status
+        )
+        SELECT resource, jsonb_object_agg(status, tasks) AS statuses,
+               sum(tasks)::bigint AS total, sum(processed)::bigint AS processed,
+               sum(open_checkpoints)::bigint AS open_checkpoints
+        FROM by_status
+        GROUP BY resource
+        ORDER BY (resource <> 'repository'), resource
         """,
         (run_id,),
     ).fetchall()

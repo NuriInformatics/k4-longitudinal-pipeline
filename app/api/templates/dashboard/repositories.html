@@ -23,7 +23,15 @@
         <dl class="facts">
           <div><dt>Jenis run terakhir</dt><dd><code>{{ run.mode }}</code></dd></div>
           {% for task in detail.tasks %}
-            <div><dt>{{ resource.get(task.resource, task.resource) }}</dt><dd>{{ status.get(task.status, task.status) }}{% if task.resource != 'repository' %} · {{ task.processed }} halaman diproses{% endif %}{% if task.checkpoint in ('pending', 'running') %} · checkpoint terbuka{% endif %}</dd></div>
+            <div>
+              <dt>{{ resource.get(task.resource, task.resource) }}</dt>
+              <dd>
+                {% if task.total > 1 %}{{ task.total }} tugas · {% endif %}
+                {% for key, count in task.statuses|dictsort %}{% if not loop.first %} · {% endif %}{% if task.total > 1 %}{{ count }} {% endif %}{{ status.get(key, key)|lower if task.total > 1 else status.get(key, key) }}{% endfor %}
+                {% if task.resource != 'repository' %} · {{ task.processed }} halaman diproses{% endif %}
+                {% if task.open_checkpoints %} · {{ task.open_checkpoints }} checkpoint terbuka{% endif %}
+              </dd>
+            </div>
           {% endfor %}
           <div><dt>Worker GitHub</dt><dd>{% if detail.worker.repository_slot is not none %}Slot {{ detail.worker.repository_slot }} aktif{% else %}Tidak aktif untuk repo ini{% endif %} · {{ detail.worker.occupied }}/{{ capacity }} slot global terpakai</dd></div>
         </dl>

@@ -28,7 +28,13 @@ _STATUS = {
     "empty": "Kosong",
     "partial": "Parsial",
 }
-_RESOURCE = {"repository": "Metadata repo", "issues": "Issue"}
+_RESOURCE = {
+    "repository": "Metadata repo",
+    "issues": "Issue",
+    "issue_events": "Event issue",
+    "pull_requests": "Pull request",
+    "reviews": "Review PR",
+}
 
 
 @bp.get("/dashboard")
@@ -64,7 +70,7 @@ def _repo_detail(db, repository):
     runs = reads.recent_runs(db, repository)
     return {
         "runs": runs,
-        "tasks": reads.run_tasks(db, runs[0]["id"]) if runs else [],
+        "tasks": reads.run_task_summary(db, runs[0]["id"]) if runs else [],
         "worker": reads.worker_status(db, repository),
         "snapshots": reads.recent_snapshots(db, repository),
         "analysis": reads.recent_analysis(db, repository),
