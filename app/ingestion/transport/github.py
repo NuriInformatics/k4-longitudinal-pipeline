@@ -212,12 +212,21 @@ def _fetch(
                 response = session.get(
                     endpoint, params=params, timeout=(10, 60), allow_redirects=False
                 )
-            except requests.RequestException:
+            except requests.RequestException as error:
+                error_type = type(error).__name__
                 if attempt + 1 == max_attempts:
                     raise GitHubError(
-                        "GitHub network request failed after bounded retries"
+                        f"GitHub network request failed after bounded retries ({error_type})"
                     ) from None
-                time.sleep(backoff(attempt))
+                delay = backoff(attempt)
+                if cooldown is not None:
+                    cooldown.report(
+                        "github_network_retry",
+                        network_error=error_type,
+                        attempt=attempt + 1,
+                        wait_seconds=round(delay, 1),
+                    )
+                time.sleep(delay)
                 continue
 
             unavailable = scoped and response.status_code in {

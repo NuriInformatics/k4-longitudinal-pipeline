@@ -1,3 +1,6 @@
+from datetime import date
+from uuid import UUID
+
 from psycopg import Connection
 from psycopg.rows import DictRow
 
@@ -17,6 +20,28 @@ def list_pull_requests(
         """,
         (repository, numbers),
     ).fetchall()
+
+
+def review_candidates(
+    db: Connection[DictRow], run_id: UUID | str, start: date, end: date
+) -> list[int]:
+    rows = db.execute(
+        """
+        SELECT DISTINCT pr.number
+        FROM pipeline.tasks AS task
+        JOIN raw.api_responses AS raw ON raw.task_id = task.id
+          AND raw.repository = task.repository AND raw.processing_status = 'processed'
+          AND raw.observations_recorded
+        JOIN operational.pull_observations AS observed ON observed.source_response_id = raw.id
+        JOIN operational.pull_requests AS pr ON pr.id = observed.pull_request_id
+        WHERE task.run_id = %s AND task.resource = 'pull_requests'
+          AND observed.created_at >= (%s::timestamp AT TIME ZONE 'UTC')
+          AND observed.created_at < (%s::timestamp AT TIME ZONE 'UTC')
+        ORDER BY pr.number
+        """,
+        (run_id, start, end),
+    ).fetchall()
+    return [row["number"] for row in rows]
 
 
 def upsert_pull_requests(

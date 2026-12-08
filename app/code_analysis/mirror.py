@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -64,8 +65,34 @@ def _remote_git(*args: str) -> None:
             cwd="/",
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             check=True,
         )
-    except (OSError, subprocess.SubprocessError):
-        raise git.GitHistoryError("Git mirror init or HTTPS fetch failed") from None
+    except subprocess.CalledProcessError as error:
+        operation = next((arg for arg in args[:2] if not arg.startswith("--")), "git")
+        reason = _git_failure(error.stderr)
+        raise git.GitHistoryError(
+            f"Git {operation} failed (exit {error.returncode}): {reason}"
+        ) from None
+    except OSError as error:
+        raise git.GitHistoryError(
+            f"Could not start Git: {type(error).__name__}"
+        ) from None
+
+
+def _git_failure(stderr: bytes) -> str:
+    if code := re.search(rb"returned error: ([45][0-9]{2})\b", stderr):
+        return f"HTTPS {code[1].decode('ascii')}"
+    for marker, reason in (
+        (b"redirect", "HTTPS redirect refused"),
+        (b"no space left on device", "storage full"),
+        (b"could not resolve host", "DNS lookup failed"),
+        (b"failed to connect", "HTTPS connection failed"),
+        (b"certificate", "TLS certificate check failed"),
+        (b"early eof", "Git transfer ended early"),
+        (b"could not read username", "remote requires authentication"),
+        (b"repository not found", "remote repository not found"),
+    ):
+        if marker in stderr.lower():
+            return reason
+    return "remote or local Git error"

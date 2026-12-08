@@ -31,17 +31,29 @@ def response_retry_delay(
         HTTPStatus.SERVICE_UNAVAILABLE,
         HTTPStatus.GATEWAY_TIMEOUT,
     }
+    reason = f"GitHub HTTP {status_code}"
+    if limited:
+        reason += " (rate limited)"
     if not retryable or attempt + 1 == max_attempts:
         suffix = "; raw response recorded" if raw_recorded else ""
-        raise GitHubError(f"GitHub HTTP {status_code}{suffix}")
+        raise GitHubError(f"{reason}{suffix}")
 
     delay = backoff(attempt)
     if limited:
         delay = _rate_limit_delay(response, delay)
         if delay > max_wait:
-            raise GitHubError("Rate-limit wait exceeds configured safety bound")
+            raise GitHubError(
+                f"{reason}: retry wait {delay:.0f}s exceeds {max_wait}s safety bound"
+            )
         if cooldown is not None:
             cooldown.extend(delay)
+    if cooldown is not None:
+        cooldown.report(
+            "github_rate_limit" if limited else "github_http_retry",
+            http_status=status_code,
+            attempt=attempt + 1,
+            wait_seconds=round(delay, 1),
+        )
     return max(0, delay)
 
 

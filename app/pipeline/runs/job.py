@@ -1,5 +1,6 @@
 import json
 import sys
+from functools import partial
 from uuid import UUID
 
 from app.code_analysis import git, mirror, pin
@@ -17,6 +18,7 @@ from app.pipeline.code_analysis.snapshot_metrics import store_metrics
 from app.pipeline.datasets.issue_coverage import IssueCoverage, IssueCoverageError
 from app.pipeline.datasets.monthly_dataset import StudyObservationError
 from app.pipeline.datasets.verify_issue_coverage import collect_issue_month
+from app.pipeline.runs.activity import collect_activity
 from app.pipeline.runs.runner import WorkerBusy, execute, repository_session
 from app.pipeline.runs.runs import MissingIssueBaseline, create_run
 from app.pipeline.sources import SourceError, require_active_source
@@ -40,9 +42,16 @@ def run_repository(repository: str, ref: str | None) -> dict:
         _progress("ingest_issues")
         run_id = _issue_run(repository, study)
         _progress("ingest_issues", issue_run_id=str(run_id))
-        if execute(run_id, max_pages=0, locked_db=db)["status"] != "completed":
+        ingested = execute(
+            run_id,
+            max_pages=0,
+            locked_db=db,
+            progress=partial(_progress, "ingest_issues"),
+        )
+        if ingested["status"] != "completed":
             raise SourceError("Ingestion issue belum selesai")
 
+        activity = collect_activity(db, repository, study, str(run_id), _progress)
         coverage = _collect_coverage(repository, study)
 
         _progress("git_history")
@@ -55,12 +64,15 @@ def run_repository(repository: str, ref: str | None) -> dict:
             versioned=True,
             coverage=coverage,
             pin=selection | {"issue_run_id": str(run_id)},
+            activity=activity,
             locked_db=db,
+            progress=_progress,
         )
     return {
         "status": "completed",
         "tip_sha": tip,
         "dataset_version_id": version["dataset_version_id"],
+        "activity": activity,
         "verified_issue_months": len(coverage),
         "partial_code_months": [
             str(row["month"])
@@ -86,10 +98,11 @@ def _study_repository(study: Study, repository: str) -> str:
 
 
 def _collect_coverage(repository: str, study: Study) -> tuple[IssueCoverage, ...]:
-    cooldown = GitHubCooldown()
     coverage = []
     for month, _ in month_windows(study.start, study.end_exclusive):
-        _progress("verify_issue_coverage", month=month.isoformat())
+        progress = partial(_progress, "verify_issue_coverage", month=month.isoformat())
+        progress()
+        cooldown = GitHubCooldown(progress)
         coverage.append(collect_issue_month(repository, month, cooldown=cooldown))
     return tuple(coverage)
 
@@ -102,7 +115,7 @@ def _issue_run(repository: str, study: Study) -> str | UUID:
             if study_id
             else None
         )
-        if previous and previous["status"] != "completed":
+        if previous and not previous["frozen"]:
             return previous["id"]
     mode = "incremental" if previous else "initial"
     return create_run(repository, page_size=constants.ISSUE_PAGE_SIZES[-1], mode=mode)

@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,7 +28,9 @@ def store_metrics(
     audits: tuple[IssueAudit, ...] = (),
     coverage: tuple[IssueCoverage, ...] = (),
     pin: dict | None = None,
+    activity: dict | None = None,
     locked_db: Connection[DictRow] | None = None,
+    progress: Callable[..., None] | None = None,
 ) -> dict:
     study = load_study()
     git_dir, pathspecs, plan = metrics.prepare_metrics(study, repository, path, ref)
@@ -39,18 +42,29 @@ def store_metrics(
     results = {}
     with repository_session(repository, locked_db) as db:
         repository_id = operational.require_repository_id(db, repository)
-        for sha in metrics.snapshot_shas(plan["snapshots"]):
+        shas = list(metrics.snapshot_shas(plan["snapshots"]))
+        for index, sha in enumerate(shas, 1):
+            if progress is not None:
+                progress(
+                    "snapshot_metrics", snapshot=f"{index}/{len(shas)}", sha=sha[:12]
+                )
             results[sha] = _store_snapshot(
                 db, repository_id, git_dir, sha, configuration, fingerprint
             )
         result = {**plan, "config_hash": fingerprint, "snapshot_metrics": results}
         if pin is not None:
             result["pin"] = pin
+        if activity is not None:
+            result["activity_collection"] = activity
         if versioned:
+            if progress is not None:
+                progress("monthly_churn")
             history = git.first_parent_dates(git_dir, plan["tip_sha"])
             churn = monthly_churn(
                 git_dir, history, study.start, study.end_exclusive, pathspecs
             )
+            if progress is not None:
+                progress("freeze_dataset")
             result.update(
                 build_version(
                     db,

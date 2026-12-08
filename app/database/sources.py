@@ -78,17 +78,38 @@ def latest_issue_run(
 ) -> dict | None:
     return db.execute(
         """
-        SELECT id, mode, status FROM pipeline.runs
-        WHERE study_id = %s AND lower(configuration->>'repository') = lower(%s)
-          AND mode IN ('initial', 'incremental')
-        ORDER BY started_at DESC, id DESC
+        SELECT run.id, run.status, EXISTS (
+            SELECT 1 FROM analytics.dataset_versions AS version
+            WHERE version.study_id = run.study_id
+              AND version.input_manifest #>> '{pin,issue_run_id}' = run.id::text
+        ) AS frozen
+        FROM pipeline.runs AS run
+        WHERE run.study_id = %s AND lower(run.configuration->>'repository') = lower(%s)
+          AND run.mode IN ('initial', 'incremental')
+        ORDER BY run.started_at DESC, run.id DESC
         LIMIT 1
         """,
         (study_id, repository),
     ).fetchone()
 
 
-def fail_interrupted_issue_run(
+def find_batch_activity_run(
+    db: Connection[DictRow], repository: str, issue_run_id: str, mode: str
+) -> UUID | None:
+    row = db.execute(
+        """
+        SELECT id FROM pipeline.runs
+        WHERE configuration->>'repository' = %s
+          AND configuration->>'batch_issue_run_id' = %s AND mode = %s
+        ORDER BY started_at DESC, id DESC
+        LIMIT 1
+        """,
+        (repository, issue_run_id, mode),
+    ).fetchone()
+    return row["id"] if row else None
+
+
+def fail_interrupted_run(
     db: Connection[DictRow], run_id: UUID, repository: str, reason: str
 ) -> None:
     db.execute(
@@ -96,7 +117,7 @@ def fail_interrupted_issue_run(
         WITH interrupted AS (
             UPDATE pipeline.runs SET status = 'failed'
             WHERE id = %s AND lower(configuration->>'repository') = lower(%s)
-              AND status = 'running' AND mode IN ('initial', 'incremental')
+              AND status = 'running'
             RETURNING id
         )
         UPDATE pipeline.tasks SET status = 'failed', error = %s

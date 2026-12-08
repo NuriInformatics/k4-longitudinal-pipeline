@@ -1,7 +1,9 @@
 import os
 import unittest
 from datetime import date
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+from requests import ReadTimeout
 
 from app.helpers import env
 from app.ingestion.issues.issue_search import search_issue_ids
@@ -45,6 +47,19 @@ class IssueSearchTests(unittest.TestCase):
                 call.kwargs["params"]["q"],
                 f"repo:{_REPO} is:issue created:2024-02-01..2024-02-29",
             )
+
+    def test_retries_network_failure_without_logging_exception_text(self):
+        cooldown = Mock()
+        self.get.side_effect = [ReadTimeout("sensitive request details"), _page(0, [])]
+        with patch("app.ingestion.issues.issue_search.time.sleep"):
+            self.assertEqual(
+                search_issue_ids(_REPO, _MONTH, 43, cooldown=cooldown), set()
+            )
+        self.assertEqual(self.get.call_count, 2)
+        _, retry, _ = cooldown.report.call_args_list
+        self.assertEqual(retry.args, ("github_network_retry",))
+        self.assertEqual(retry.kwargs["network_error"], "ReadTimeout")
+        self.assertNotIn("sensitive", str(retry))
 
     def test_rejects_unreliable_results(self):
         for page, error in (

@@ -50,6 +50,7 @@ def create_run(
     *,
     issue_numbers: list[int] | None = None,
     pull_numbers: list[int] | None = None,
+    batch_issue_run_id: str | None = None,
 ) -> str:
     study = load_study()
     page_sizes = constants.ISSUE_PAGE_SIZES
@@ -68,6 +69,8 @@ def create_run(
             "page_size": page_size,
             "coverage": "pilot",
         }
+        if batch_issue_run_id is not None:
+            configuration["batch_issue_run_id"] = batch_issue_run_id
         study_id = store_study(db, study)
         tasks = _plan_tasks(
             db, study_id, mode, configuration, issue_numbers, pull_numbers

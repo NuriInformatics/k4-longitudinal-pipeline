@@ -8,7 +8,11 @@ import requests
 from app.helpers import constants
 from app.ingestion.github_fields import positive_id, timestamp
 from app.ingestion.transport.github import github_session
-from app.ingestion.transport.github_retry import GitHubError, response_retry_delay
+from app.ingestion.transport.github_retry import (
+    GitHubError,
+    backoff,
+    response_retry_delay,
+)
 from app.ingestion.transport.rate_limit import GitHubCooldown
 
 _PAGE_SIZE = 100
@@ -65,7 +69,25 @@ def _search_page(
     for attempt in range(attempts):
         if cooldown and not cooldown.wait(constants.DEFAULT_RUN_TIMEOUT):
             raise GitHubError("GitHub cooldown exceeds the search budget")
-        response = _request_search(session, query, page)
+        if cooldown is not None:
+            cooldown.report("github_search", page=page, attempt=attempt + 1)
+        try:
+            response = _request_search(session, query, page)
+        except requests.RequestException as error:
+            error_type = type(error).__name__
+            if attempt + 1 == attempts:
+                raise GitHubError(
+                    f"GitHub Search network failure ({error_type})"
+                ) from None
+            delay = backoff(attempt)
+            cooldown.report(
+                "github_network_retry",
+                network_error=error_type,
+                attempt=attempt + 1,
+                wait_seconds=round(delay, 1),
+            )
+            time.sleep(delay)
+            continue
         if response.status_code == HTTPStatus.OK:
             return _search_payload(response)
         if cooldown is None:
@@ -85,21 +107,18 @@ def _search_page(
 def _request_search(
     session: requests.Session, query: str, page: int
 ) -> requests.Response:
-    try:
-        return session.get(
-            f"{constants.GITHUB_API_URL}/search/issues",
-            params={
-                "q": query,
-                "sort": "created",
-                "order": "asc",
-                "per_page": _PAGE_SIZE,
-                "page": page,
-            },
-            timeout=(10, 30),
-            allow_redirects=False,
-        )
-    except requests.RequestException:
-        raise GitHubError("GitHub Search request failed") from None
+    return session.get(
+        f"{constants.GITHUB_API_URL}/search/issues",
+        params={
+            "q": query,
+            "sort": "created",
+            "order": "asc",
+            "per_page": _PAGE_SIZE,
+            "page": page,
+        },
+        timeout=(10, 30),
+        allow_redirects=False,
+    )
 
 
 def _search_payload(response: requests.Response) -> dict:

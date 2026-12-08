@@ -29,11 +29,15 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
    ./pipeline run --repo OWNER/REPO
    ```
 
-   `run` menyiapkan mirror Git, memeriksa pin, mengambil issue tanpa batas halaman, mencocokkan ID REST–Search tiap bulan, lalu membekukan churn, metrik, dan outcome. Repo harus ada di `target.toml` dan punya aturan di `bug-report-labels.toml`. Pin studi yang cocok dengan periode didahulukan, lalu `--ref` (satu repo), lalu aturan tanggal. Jika pin tidak valid atau coverage tidak cocok, dataset baru tidak diterbitkan.
+   `run` menyiapkan mirror Git, memeriksa pin, mengambil issue, event issue, semua halaman PR, dan review PR yang dibuka dalam periode studi. Setelah ID issue REST–Search per bulan cocok, pipeline membekukan churn, metrik kode, aktivitas, dan outcome. Repo harus ada di `target.toml` dan punya aturan di `bug-report-labels.toml`. Pin studi yang cocok dengan periode didahulukan, lalu `--ref` (satu repo), lalu aturan tanggal. Jika pin tidak valid atau ID issue tidak cocok, dataset baru tidak diterbitkan.
 
-   Antrean berjalan selama CLI hidup. Default maksimal lima worker; `--workers 1` menurunkan paralelisme. Batas 600 detik per repo mulai saat worker dijalankan, bukan saat masuk antrean. Jika satu repo gagal atau timeout, repo lain tetap berjalan. Hasil JSON memuat status, tahap terakhir, error atau ID dataset; exit code 1 berarti ada repo yang tidak selesai. GitHub Search membatasi 1.000 hasil per bulan; kecocokan ID bukan jaminan sensus historis.
+   Antrean berjalan selama CLI hidup. Default maksimal lima worker; `--workers 1` menurunkan paralelisme. Batas 600 detik per repo mencakup seluruh job, bukan waktu menunggu antrean. Jika satu repo gagal atau timeout, repo lain tetap berjalan. Log live di stderr menampilkan tahap, halaman/bulan, retry, dan cooldown; stdout tetap JSON. Untuk menyimpan dan melihat log sekaligus di Bash:
 
-   Ulangi repo yang gagal dengan `./pipeline run --repo OWNER/REPO`. Checkpoint issue yang belum selesai dipakai kembali; bila baseline selesai, ingestion berikutnya incremental. Jika repo besar memang butuh waktu lebih lama, gunakan misalnya `--timeout 1200`. Bulan dengan churn atau metrik parsial tercantum di `partial_code_months`, bukan dianggap nol.
+   ```bash
+   ./pipeline run --repo OWNER/REPO --timeout 1800 > hasil.json 2> >(tee pipeline-run.log >&2)
+   ```
+
+   Exit code 1 berarti ada repo yang tidak selesai. Ulangi `run --repo` untuk melanjutkan checkpoint issue, event, PR, dan review; setelah dataset berhasil dibekukan, pengambilan issue berikutnya incremental. Terutama untuk repo besar, review per PR bisa melampaui 600 detik. GitHub Search membatasi 1.000 hasil per bulan. Kecocokan ID bukan sensus historis; metrik event, PR, dan review tetap `observed_*` dengan cakupan tidak terverifikasi. Median tanpa observasi dan metrik kode parsial tidak dianggap nol.
 
 Registri baru kosong. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. Setelah `make up`, `./pipeline` dan `pipeline` menjalankan worker yang sama lewat `podman-compose -p longitudinal run --rm -T --no-deps worker`. Pemanggilan CLI tidak memulai ulang layanan; data tetap di volume PostgreSQL.
 
@@ -49,7 +53,7 @@ Untuk menghentikan stack, jalankan `make down`. Container proyek dihapus; volume
 
 Tetapkan `DASHBOARD_DB_PASSWORD` di `.env`, berbeda dari `POSTGRES_PASSWORD`. Satu `compose up` membangun API dan worker. Worker berjalan saat dipanggil lewat CLI, bukan sebagai daemon.
 
-Buka [dashboard](http://127.0.0.1:8000/dashboard). Startup menyiapkan skema dan role baca, tanpa menjalankan ingestion. Menu **Dataset** mengekspor CSV fitur bulanan dan outcome untuk satu atau semua repo pada studi dan transformasi yang sama. Kosongkan rentang bulan untuk seluruh periode. API JSON tetap tersedia di `/v1/datasets`.
+Buka [dashboard](http://127.0.0.1:8000/dashboard). Startup menyiapkan skema dan role baca, tanpa menjalankan ingestion. Menu **Dataset** menampilkan fitur bulanan per 50 baris. **Cakupan repositori** memilih repo yang datanya ditampilkan; **versi acuan gabungan** menetapkan batas versi saat memilih semua repo, bukan filter repo. Kosongkan rentang bulan untuk seluruh periode. CSV selalu memuat semua baris sesuai cakupan, versi, dan bulan terpilih. API JSON tetap tersedia di `/v1/datasets`.
 
 ## Pemulihan dan reproduksi
 

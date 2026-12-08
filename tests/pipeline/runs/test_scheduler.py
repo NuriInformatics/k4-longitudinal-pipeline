@@ -4,7 +4,9 @@ import sys
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from threading import Barrier, Lock
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Barrier, Event, Lock, Thread
 from unittest.mock import patch
 
 from app.pipeline.cli.main import main
@@ -74,6 +76,49 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual([row["repository"] for row in result["results"]], repositories)
         self.assertEqual(
             [row["status"] for row in result["results"]], ["failed"] + ["completed"] * 6
+        )
+
+    def test_streams_progress_before_worker_exits(self):
+        with TemporaryDirectory() as directory:
+            release = Path(directory) / "release"
+            script = (
+                "import sys, time; from pathlib import Path\n"
+                'print(\'{"stage":"ingest_reviews","page":2}\', file=sys.stderr, flush=True)\n'
+                "while not Path(sys.argv[1]).exists(): time.sleep(.01)\n"
+                'print(\'{"status":"completed"}\')\n'
+            )
+            logged = Event()
+            results = []
+            popen = subprocess.Popen
+
+            def log(repository, message):
+                if (repository, message) == ("owner/repo", "ingest_reviews page=2"):
+                    logged.set()
+
+            with (
+                patch.object(
+                    scheduler.subprocess,
+                    "Popen",
+                    side_effect=lambda _, **kw: popen(
+                        [sys.executable, "-c", script, str(release)], **kw
+                    ),
+                ),
+                patch.object(scheduler, "_log", side_effect=log),
+            ):
+                worker = Thread(
+                    target=lambda: results.append(
+                        scheduler._run_one("owner/repo", None, 5)
+                    )
+                )
+                worker.start()
+                try:
+                    self.assertTrue(logged.wait(3))
+                    self.assertTrue(worker.is_alive())
+                finally:
+                    release.touch()
+                    worker.join()
+        self.assertEqual(
+            results, [{"stage": "ingest_reviews", "page": 2, "status": "completed"}]
         )
 
     def test_timeout_kills_process_group_and_reports_last_stage(self):
