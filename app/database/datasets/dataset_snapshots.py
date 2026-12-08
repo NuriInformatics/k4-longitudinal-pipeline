@@ -25,6 +25,13 @@ def insert_version(
     return version_id
 
 
+def mark_built(db: Connection[DictRow], version_id: UUID) -> None:
+    db.execute(
+        "UPDATE analytics.dataset_versions SET built_at = clock_timestamp() WHERE id = %s",
+        (version_id,),
+    )
+
+
 def insert_snapshots(
     db: Connection[DictRow],
     version_id: UUID,

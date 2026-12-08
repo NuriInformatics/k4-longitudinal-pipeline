@@ -4,6 +4,8 @@ from psycopg import Connection
 from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 
+from app.helpers import constants
+
 
 def freeze_issue_closes(
     db: Connection[DictRow], version_id: UUID, study_id: UUID, repository: str
@@ -50,21 +52,24 @@ def freeze_pulls(
 ) -> None:
     db.execute(
         """
-        WITH pulls AS (
+        WITH sources AS MATERIALIZED (
+            SELECT id, resource, fetched_at, pull_request_id
+            FROM analytics.observation_sources
+            WHERE study_id = %(study)s AND repository = %(repo)s
+                AND resource IN ('pull_requests', 'reviews')
+        ), pulls AS (
             SELECT DISTINCT ON (pull.pull_request_id) pull.*
-            FROM analytics.observation_sources AS source
+            FROM sources AS source
             JOIN operational.pull_observations AS pull ON pull.source_response_id = source.id
-            WHERE source.study_id = %(study)s AND source.repository = %(repo)s
-                AND source.resource = 'pull_requests' AND pull.repository_id = %(repo_id)s
+            WHERE source.resource = 'pull_requests' AND pull.repository_id = %(repo_id)s
             ORDER BY pull.pull_request_id, pull.updated_at DESC, source.fetched_at DESC,
                      source.id DESC
         ), reviews AS (
             SELECT DISTINCT ON (review.review_id) review.*
-            FROM analytics.observation_sources AS source
+            FROM sources AS source
             JOIN operational.review_observations AS review ON review.source_response_id = source.id
                 AND review.pull_request_id = source.pull_request_id
-            WHERE source.study_id = %(study)s AND source.repository = %(repo)s
-                AND source.resource = 'reviews'
+            WHERE source.resource = 'reviews'
             ORDER BY review.review_id, source.fetched_at DESC, source.id DESC
         ), first_reviews AS (
             SELECT DISTINCT ON (review.pull_request_id) review.*
@@ -135,8 +140,10 @@ def issue_response_ids(db: Connection[DictRow], version_id: UUID, month: str) ->
     return {str(row["issue_id"]): str(row["source_response_id"]) for row in rows}
 
 
-def lock_feature_build(db: Connection[DictRow]) -> None:
-    db.execute("SELECT pg_advisory_xact_lock(289112026)")
+def lock_publication(db: Connection[DictRow]) -> None:
+    db.execute(
+        "SELECT pg_advisory_xact_lock(%s)", (constants.DATASET_PUBLICATION_LOCK_KEY,)
+    )
 
 
 def refresh_features(db: Connection[DictRow]) -> None:

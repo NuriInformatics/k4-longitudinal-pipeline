@@ -5,7 +5,7 @@ import psycopg
 from psycopg import sql
 
 from app.database.connection import connect, migrate
-from app.helpers import env
+from app.helpers import constants, env
 
 _READER_NAME = "k4_dashboard_reader"
 _READER = sql.Identifier(_READER_NAME)
@@ -33,7 +33,10 @@ _GRANTS = (
 
 def provision_reader(password: str) -> None:
     with connect() as db:
-        db.execute("SELECT pg_advisory_xact_lock(289112026)")
+        db.execute(
+            "SELECT pg_advisory_xact_lock(%s)",
+            (constants.DATASET_PUBLICATION_LOCK_KEY,),
+        )
         exists = db.execute(
             "SELECT 1 FROM pg_roles WHERE rolname = %s", (_READER_NAME,)
         ).fetchone()

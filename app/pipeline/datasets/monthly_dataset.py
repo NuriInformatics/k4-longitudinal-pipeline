@@ -44,7 +44,6 @@ def build_version(
     audit_months = _audit_months(plan, audits)
     coverage_months = coverage_by_month(plan, coverage)
     with db.transaction():
-        activity_repo.lock_feature_build(db)
         study_id = store_study(db, study)
         if not study_observations.all_pages_recorded(db, study_id, plan["repository"]):
             raise StudyObservationError(
@@ -81,7 +80,7 @@ def build_version(
                 audit,
                 manifest["issue_input"]["coverage"],
             )
-        activity_repo.refresh_features(db)
+        _publish_version(db, version_id)
         features = months_repo.read_months(db, version_id)
         pairs = activity_repo.read_pairs(db, version_id)
     return {
@@ -90,6 +89,13 @@ def build_version(
         "code_features": features,
         "churn_bug_pairs": pairs,
     }
+
+
+# Historical cutoffs must follow the order versions become visible.
+def _publish_version(db, version_id):
+    activity_repo.lock_publication(db)
+    snapshots_repo.mark_built(db, version_id)
+    activity_repo.refresh_features(db)
 
 
 def _freeze_inputs(db, version_id, study_id, repository_id, plan, churn, bug_labels):
