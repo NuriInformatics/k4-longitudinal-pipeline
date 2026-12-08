@@ -3,7 +3,7 @@ from psycopg.errors import UniqueViolation
 from psycopg.rows import DictRow
 
 from app.config import validate_repository_name
-from app.database import sources
+from app.database import batches, sources
 from app.database.connection import connect
 from app.ingestion.transport.github import github_session
 from app.ingestion.transport.repository_metadata import fetch_public_repository
@@ -48,6 +48,10 @@ def remove_source(repository: str) -> dict:
         source = sources.source_by_name(db, repository)
         if source is None:
             raise SourceError(f"{repository}: sumber belum terdaftar")
+        if job := batches.open_job(db, repository):
+            raise SourceError(
+                f"{repository}: batch {job['batch_id']} ({job['status']}) masih terbuka"
+            )
         run = sources.blocking_run(db, repository)
         if run is not None:
             raise SourceError(

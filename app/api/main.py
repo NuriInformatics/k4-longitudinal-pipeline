@@ -11,7 +11,14 @@ from app.api.filters import series_filters, version_filters
 from app.database.connection import connect
 from app.database.datasets import dataset_reads
 
-_DASHBOARD_PAGES = {"/dashboard", "/dashboard/dataset"}
+_DASHBOARD_PAGES = {"/dashboard", "/dashboard/dataset", "/dashboard/runs"}
+
+
+def _dashboard_page() -> bool:
+    path = request.path
+    return path in _DASHBOARD_PAGES or (
+        path.startswith("/dashboard/runs/") and path.count("/") == 3
+    )
 
 
 class DatasetJSON(DefaultJSONProvider):
@@ -32,10 +39,13 @@ def create_app() -> Flask:
         if request.path.startswith("/dashboard"):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers["Content-Security-Policy"] = (
+            policy = (
                 "default-src 'none'; style-src 'self'; base-uri 'none'; "
                 "form-action 'self'; frame-ancestors 'none'"
             )
+            if request.endpoint == "dashboard.run":
+                policy += "; script-src 'self'; connect-src 'self'"
+            response.headers["Content-Security-Policy"] = policy
         return response
 
     @app.get("/v1/datasets")
@@ -63,7 +73,7 @@ def create_app() -> Flask:
     @app.errorhandler(HTTPException)
     def http_error(error: HTTPException):
         response = error.get_response()
-        if request.path in _DASHBOARD_PAGES:
+        if _dashboard_page():
             response.set_data(
                 render_template("dashboard/error.html", message=error.description)
             )
@@ -76,12 +86,17 @@ def create_app() -> Flask:
     def database_error(error: psycopg.Error):
         app.logger.error("Read query failed: %s", type(error).__name__)
         status = 503 if isinstance(error, psycopg.OperationalError) else 500
-        if request.path in _DASHBOARD_PAGES:
+        if _dashboard_page():
             return render_template(
                 "dashboard/error.html",
                 message="Data tidak dapat dibaca. Coba muat ulang halaman.",
             ), status
-        return jsonify(error="Dataset tidak dapat dibaca"), status
+        message = (
+            "Run tidak dapat dibaca"
+            if request.endpoint == "dashboard.run_updates"
+            else "Dataset tidak dapat dibaca"
+        )
+        return jsonify(error=message), status
 
     return app
 

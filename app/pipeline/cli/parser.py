@@ -24,9 +24,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Baca daftar repo dipisah koma atau baris baru",
     )
     commands.add_parser("list", help="Lihat sumber aktif dan nonaktif")
-    run = commands.add_parser(
-        "run", help="Bangun dataset untuk satu repo atau semua sumber aktif"
-    )
+    run = commands.add_parser("run", help="Antrekan build dataset di worker background")
+    commands.add_parser("worker", help="Proses antrean batch (layanan Podman)")
     selection = run.add_mutually_exclusive_group(required=True)
     selection.add_argument("scope", nargs="?", choices=["all"])
     selection.add_argument("--repo", metavar="OWNER/REPO")

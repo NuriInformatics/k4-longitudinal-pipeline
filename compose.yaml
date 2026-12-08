@@ -1,11 +1,13 @@
 services:
   worker:
+    restart: on-failure
     build:
       context: .
       target: worker
-    command: ["validate"]
+    command: ["worker"]
     environment:
       STUDY_CONFIG: /service/config/target.toml
+      DASHBOARD_PORT: ${DASHBOARD_PORT:-8000}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       PGHOST: db
       PGPORT: "5432"
@@ -18,8 +20,8 @@ services:
       - pipeline_data:/service/data
       - pipeline_artefact:/service/artefact
     depends_on:
-      db:
-        condition: service_healthy
+      dashboard-init:
+        condition: service_completed_successfully
 
   dashboard-init:
     build:

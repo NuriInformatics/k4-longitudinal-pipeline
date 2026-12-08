@@ -108,3 +108,20 @@ tbody small { font-weight: 400; }
 .primary { color: var(--primary-fg); background: var(--primary); font-weight: 600; }
 .primary:hover { background: var(--primary-hover); }
 .primary:active { background: var(--primary-press); }
+
+.run-history a { width: 100%; }
+.run-log {
+  max-block-size: 24rem;
+  overflow: auto;
+  padding-inline: .35rem;
+  margin-top: .4rem;
+  font: .875rem/1.5 ui-monospace, monospace;
+}
+.run-log:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.run-log ul { padding: 0; list-style: none; }
+.run-log li { border-top: 1px solid var(--border); padding-block: .35rem; }
+.run-log time { color: var(--muted); }
+.run-log span { white-space: pre-wrap; }
+#run-updates-status { min-block-size: 1.5em; }
+#run-pause[aria-disabled] { color: var(--muted); background: var(--surface); cursor: not-allowed; }
+#batch-run table th:first-child { width: 70%; }

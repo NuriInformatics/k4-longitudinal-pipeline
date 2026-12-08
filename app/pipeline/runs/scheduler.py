@@ -3,70 +3,35 @@ import os
 import signal
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections.abc import Callable
 from datetime import UTC, datetime
 from tempfile import TemporaryFile
 from threading import Thread
 from time import monotonic
 from uuid import UUID
 
-from app.config import validate_repository_name
 from app.database import pipeline as pipeline_repo
 from app.database import sources as sources_repo
 from app.database.connection import connect
-from app.pipeline.sources import SourceError, list_sources
 
 
-def run_queue(
-    repository: str | None, ref: str | None, workers: int, timeout: int
+def run_job(
+    repository: str,
+    ref: str | None,
+    timeout: int,
+    *,
+    progress: Callable[[str], None] | None = None,
 ) -> dict:
-    repositories = (
-        [repository]
-        if repository is not None
-        else [row["full_name"] for row in list_sources() if row["active"]]
-    )
-    if not repositories:
-        raise SourceError("Tidak ada repo aktif; daftarkan lewat pipeline add")
-    try:
-        for name in repositories:
-            validate_repository_name(name)
-    except ValueError as error:
-        raise SourceError(str(error)) from None
-    results = _dispatch(repositories, ref, workers, timeout)
-    return {
-        "retry_budget_seconds": timeout,
-        "workers": min(workers, len(repositories)),
-        "results": [results[name] for name in repositories],
-    }
+    def report(message: str) -> None:
+        _log(repository, message)
+        if progress is not None:
+            progress(message)
 
-
-def _dispatch(
-    repositories: list[str], ref: str | None, workers: int, timeout: int
-) -> dict:
-    results = {}
-    _log(
-        "queue",
-        f"{len(repositories)} repos, {min(workers, len(repositories))} workers, {timeout}s retry budget after transient failure",
-    )
-    with ThreadPoolExecutor(max_workers=min(workers, len(repositories))) as pool:
-        pending = {
-            pool.submit(_run_one, name, ref, timeout): name for name in repositories
-        }
-        for future in as_completed(pending):
-            name = pending[future]
-            result = future.result()
-            results[name] = {"repository": name, **result}
-            detail = f": {result['error']}" if "error" in result else ""
-            _log(name, f"{result['status']} ({result['stage']}){detail}")
-    return results
-
-
-def _run_one(repository: str, ref: str | None, timeout: int) -> dict:
     command = [sys.executable, "-m", "app.pipeline.runs.job", repository, str(timeout)]
     if ref is not None:
         command.append(ref)
     try:
-        _log(repository, "starting")
+        report("starting")
         with (
             TemporaryFile() as output,
             subprocess.Popen(
@@ -79,11 +44,11 @@ def _run_one(repository: str, ref: str | None, timeout: int) -> dict:
         ):
             state = {"stage": "start_worker"}
             reader = Thread(
-                target=_stream_progress, args=(repository, process.stderr, state)
+                target=_stream_progress, args=(process.stderr, state, report)
             )
             reader.start()
             try:
-                expired = _wait(process, repository, state)
+                expired = _wait(process, state, report)
             finally:
                 _kill_group(process)
                 process.wait()
@@ -122,7 +87,7 @@ def _kill_group(process: subprocess.Popen) -> None:
         pass
 
 
-def _wait(process, repository: str, state: dict) -> str | None:
+def _wait(process, state: dict, report: Callable[[str], None]) -> str | None:
     heartbeat = monotonic() + 30
     while True:
         try:
@@ -134,7 +99,7 @@ def _wait(process, repository: str, state: dict) -> str | None:
             if window is not None and now >= window[0]:
                 return window[1]
             if now >= heartbeat:
-                _log(repository, f"still running ({state['stage']})")
+                report(f"still running ({state['stage']})")
                 heartbeat = now + 30
 
 
@@ -160,7 +125,7 @@ def _retry_failure(repository: str, state: dict, seconds: int, error: str) -> di
     return result
 
 
-def _stream_progress(repository: str, progress, state: dict) -> None:
+def _stream_progress(progress, state: dict, report: Callable[[str], None]) -> None:
     with progress:
         for line in progress:
             try:
@@ -200,7 +165,7 @@ def _stream_progress(repository: str, progress, state: dict) -> None:
                 for key, value in update.items()
                 if key not in {"stage", "retry_deadline"} and value is not None
             )
-            _log(repository, f"{update['stage']} {detail}".rstrip())
+            report(f"{update['stage']} {detail}".rstrip())
 
 
 def _log(repository: str, message: str) -> None:

@@ -13,6 +13,7 @@
       <nav aria-label="Menu utama">
         <a href="{{ url_for('dashboard.repositories') }}"{% if request.endpoint == 'dashboard.repositories' %} aria-current="page"{% endif %}>Repositori</a>
         <a href="{{ url_for('dashboard.dataset') }}"{% if request.endpoint == 'dashboard.dataset' %} aria-current="page"{% endif %}>Dataset</a>
+        <a href="{{ url_for('dashboard.runs') }}"{% if request.endpoint == 'dashboard.runs' %} aria-current="page"{% elif request.endpoint == 'dashboard.run' %} aria-current="location"{% endif %}>Runs</a>
       </nav>
     </div>
   </header>

@@ -1,0 +1,54 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Run {{ (batch.id|string)[:8] }} · Pipeline GitHub K4{% endblock %}
+{% block content %}
+<h1>Run <code>{{ (batch.id|string)[:8] }}</code></h1>
+<div id="batch-run" data-url="{{ url_for('dashboard.run_updates', batch_id=batch.id, page=page) }}"
+     data-after="{{ after }}" data-done="{{ 'yes' if batch.finished_at and not more_logs else 'no' }}">
+  <p class="muted"><code>{{ batch.id }}</code></p>
+  <p class="muted">Dikirim <time datetime="{{ batch.submitted_at.isoformat() }}">{{ batch.submitted_at.isoformat(timespec='seconds') }}</time> · Maks. {{ batch.workers }} worker · Jatah retry {{ batch.retry_seconds }} detik</p>
+  <p class="muted">Mulai <span id="run-started">{{ batch.started_at.isoformat(timespec='seconds') if batch.started_at else 'Belum mulai' }}</span> · Selesai <span id="run-finished">{{ batch.finished_at.isoformat(timespec='seconds') if batch.finished_at else 'Belum selesai' }}</span></p>
+  <p class="hint" id="run-progress" role="status">{{ batch.status_label }} · {{ batch.done }}/{{ batch.total }} repositori diproses · {{ batch.failed }} gagal</p>
+
+  <section class="activity panel" aria-labelledby="run-log-heading">
+    <div class="row">
+      <h2 id="run-log-heading">Log run</h2>
+      <button id="run-pause" type="button" hidden>Jeda pembaruan</button>
+    </div>
+    <p class="muted" id="run-updates-status" role="status">{% if batch.finished_at and not more_logs %}Semua log telah dimuat.{% endif %}</p>
+    <p class="muted" id="run-empty-log"{% if logs %} hidden{% endif %}>Belum ada log untuk run ini.</p>
+    <p class="muted" id="run-trimmed" hidden>Hanya 500 entri terakhir yang ditampilkan.</p>
+    <div class="run-log" role="region" aria-labelledby="run-log-heading" tabindex="0">
+      <ul id="run-logs">
+        {% for log in logs %}
+        <li><time datetime="{{ log.logged_at.isoformat() }}">{{ log.logged_at.isoformat() }}</time> <strong>{{ log.repository }}</strong> <span>{{ log.message }}</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+    <noscript><p>Pembaruan otomatis memerlukan JavaScript.</p></noscript>
+  </section>
+
+  <section class="activity" aria-labelledby="run-jobs-heading">
+    <h2 id="run-jobs-heading">Repositori</h2>
+    {% if jobs %}
+    <table>
+      <thead><tr><th scope="col">Repositori</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+      {% for job in jobs %}
+        <tr><th scope="row">{{ job.repository }}</th><td id="job-{{ job.position }}">{{ job.status_label }}{% if job.error %}: {{ job.error }}{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="hint">Belum ada pekerjaan untuk run ini.</p>
+    {% endif %}
+    {% if page > 1 or has_next %}
+    <nav class="hint" aria-label="Halaman repositori">
+      {% if page > 1 %}<a href="{{ url_for('dashboard.run', batch_id=batch.id, page=page - 1) }}">Sebelumnya</a>{% endif %}
+      <span class="muted">Halaman {{ page }}</span>
+      {% if has_next %}<a href="{{ url_for('dashboard.run', batch_id=batch.id, page=page + 1) }}">Berikutnya</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+</div>
+<script src="{{ url_for('static', filename='batch-run.js') }}" defer></script>
+{% endblock %}

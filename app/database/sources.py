@@ -48,6 +48,13 @@ def list_sources(db: Connection[DictRow]) -> list[dict]:
     ).fetchall()
 
 
+def active_names_for_batch(db: Connection[DictRow]) -> list[str]:
+    rows = db.execute(
+        "SELECT full_name FROM pipeline.sources WHERE active ORDER BY lower(full_name) FOR SHARE"
+    ).fetchall()
+    return [row["full_name"] for row in rows]
+
+
 def list_runs(db: Connection[DictRow], repository: str) -> list[dict]:
     return db.execute(
         """

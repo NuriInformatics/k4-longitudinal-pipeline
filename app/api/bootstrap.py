@@ -12,6 +12,15 @@ _READER = sql.Identifier(_READER_NAME)
 _GRANTS = (
     "GRANT USAGE ON SCHEMA pipeline, analytics, operational, raw TO {}",
     "GRANT SELECT ON pipeline.sources, pipeline.runs, pipeline.checkpoints TO {}",
+    (
+        "GRANT SELECT (id, submitted_at, started_at, finished_at, workers, retry_seconds) "
+        "ON pipeline.batches TO {}"
+    ),
+    (
+        "GRANT SELECT (batch_id, position, repository, status, started_at, finished_at, error)"
+        "ON pipeline.batch_jobs TO {}"
+    ),
+    "GRANT SELECT (id, batch_id, position, logged_at, message) ON pipeline.batch_logs TO {}",
     "GRANT SELECT (id, run_id, resource, status, attempts, error) ON pipeline.tasks TO {}",
     "GRANT SELECT (task_id, processing_status) ON raw.api_responses TO {}",
     "GRANT SELECT (id, full_name) ON operational.repositories TO {}",

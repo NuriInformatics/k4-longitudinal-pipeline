@@ -3,9 +3,11 @@ import io
 import re
 from uuid import UUID
 
-from flask import Blueprint, abort, make_response, render_template, request
+from flask import Blueprint, abort, jsonify, make_response, render_template, request
+from psycopg import IsolationLevel
 
 from app.api import filters
+from app.database import batch_reads
 from app.database import dashboard as reads
 from app.database.connection import connect
 from app.database.datasets import dashboard_exports, dataset_reads
@@ -13,7 +15,9 @@ from app.helpers import constants
 
 bp = Blueprint("dashboard", __name__)
 _PAGE_SIZE = 50
+_LOG_PAGE_SIZE = 100
 _STATUS = {
+    "queued": "Menunggu",
     "pending": "Menunggu",
     "running": "Berjalan",
     "paused": "Dijeda",
@@ -65,6 +69,80 @@ def _repo_detail(db, repository):
         "snapshots": reads.recent_snapshots(db, repository),
         "analysis": reads.recent_analysis(db, repository),
     }
+
+
+@bp.get("/dashboard/runs")
+def runs():
+    filters.check_keys(request.args, {"page"})
+    page = _page_number()
+    with connect() as db:
+        db.read_only = True
+        rows = batch_reads.recent_batches(
+            db, limit=_PAGE_SIZE + 1, offset=(page - 1) * _PAGE_SIZE
+        )
+    if page > 1 and not rows:
+        abort(404, description="Halaman riwayat tidak tersedia.")
+    return render_template(
+        "dashboard/runs.html",
+        batches=[_batch_view(row) for row in rows[:_PAGE_SIZE]],
+        page=page,
+        has_next=len(rows) > _PAGE_SIZE,
+    )
+
+
+@bp.get("/dashboard/runs/<uuid:batch_id>")
+def run(batch_id: UUID):
+    filters.check_keys(request.args, {"page"})
+    page = _page_number()
+    state = _batch_state(batch_id, page, after=0)
+    return render_template("dashboard/run.html", **state, page=page)
+
+
+@bp.get("/dashboard/runs/<uuid:batch_id>/updates")
+def run_updates(batch_id: UUID):
+    filters.check_keys(request.args, {"after", "page"})
+    page = _page_number()
+    after = request.args.get("after", "0")
+    if not re.fullmatch(r"0|[1-9][0-9]{0,18}", after) or int(after) > 2**63 - 1:
+        abort(400, description="Kursor log tidak valid.")
+    return jsonify(_batch_state(batch_id, page, after=int(after)))
+
+
+def _batch_state(batch_id: UUID, page: int, *, after: int) -> dict:
+    with connect() as db:
+        db.read_only = True
+        # The terminal flag and final log page must come from the same snapshot.
+        db.isolation_level = IsolationLevel.REPEATABLE_READ
+        batch = batch_reads.batch_summary(db, batch_id)
+        if batch is None:
+            abort(404, description="Run tidak ditemukan.")
+        jobs = batch_reads.batch_jobs(
+            db, batch_id, limit=_PAGE_SIZE, offset=(page - 1) * _PAGE_SIZE
+        )
+        if page > 1 and not jobs:
+            abort(404, description="Halaman pekerjaan tidak tersedia.")
+        logs = batch_reads.batch_logs(
+            db, batch_id, after=after, limit=_LOG_PAGE_SIZE + 1
+        )
+    log_page = logs[:_LOG_PAGE_SIZE]
+    return {
+        "batch": _batch_view(batch),
+        "jobs": [{**job, "status_label": _STATUS[job["status"]]} for job in jobs],
+        "has_next": batch["total"] > page * _PAGE_SIZE,
+        "logs": log_page,
+        "more_logs": len(logs) > _LOG_PAGE_SIZE,
+        "after": log_page[-1]["id"] if log_page else str(after),
+    }
+
+
+def _batch_view(row: dict) -> dict:
+    if row["finished_at"] is not None:
+        label = "Selesai dengan kegagalan" if row["failed"] else _STATUS["completed"]
+    elif row["started_at"] is not None:
+        label = _STATUS["running"]
+    else:
+        label = _STATUS["queued"]
+    return {**row, "status_label": label, "done": row["completed"] + row["failed"]}
 
 
 @bp.get("/dashboard/dataset")

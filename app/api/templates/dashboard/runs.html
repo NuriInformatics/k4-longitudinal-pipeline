@@ -1,0 +1,27 @@
+{% extends 'dashboard/base.html' %}
+{% block title %}Runs · Pipeline GitHub K4{% endblock %}
+{% block content %}
+<h1>Riwayat run</h1>
+{% if batches %}
+<ul class="repo-list run-history">
+  {% for batch in batches %}
+  <li>
+    <a href="{{ url_for('dashboard.run', batch_id=batch.id) }}">
+      <time datetime="{{ batch.submitted_at.isoformat() }}">{{ batch.submitted_at.strftime('%d/%m/%Y %H:%M:%S %Z') }}</time>
+      <small>{{ batch.status_label }} · {{ batch.done }}/{{ batch.total }} repositori diproses · {{ batch.failed }} gagal</small>
+      <small><code>{{ batch.id }}</code></small>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if page > 1 or has_next %}
+<nav class="hint" aria-label="Halaman riwayat">
+  {% if page > 1 %}<a href="{{ url_for('dashboard.runs', page=page - 1) }}">Sebelumnya</a>{% endif %}
+  <span class="muted">Halaman {{ page }}</span>
+  {% if has_next %}<a href="{{ url_for('dashboard.runs', page=page + 1) }}">Berikutnya</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<p class="panel">Belum ada run. Batch yang dikirim dari CLI akan tampil di sini.</p>
+{% endif %}
+{% endblock %}

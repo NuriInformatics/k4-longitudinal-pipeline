@@ -18,6 +18,8 @@ from app.pipeline.datasets.issue_audit import IssueAuditError, read_issue_audits
 from app.pipeline.datasets.issue_coverage import IssueCoverageError, read_issue_coverage
 from app.pipeline.datasets.monthly_dataset import StudyObservationError
 from app.pipeline.datasets.verify_issue_coverage import verify_issue_month
+from app.pipeline.runs.batch import submit_batch
+from app.pipeline.runs.dispatcher import serve_queue
 from app.pipeline.runs.runner import InjectedFailure, WorkerBusy, execute
 from app.pipeline.runs.runs import (
     InvalidSelection,
@@ -25,7 +27,6 @@ from app.pipeline.runs.runs import (
     create_run,
     status,
 )
-from app.pipeline.runs.scheduler import run_queue
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,9 +64,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "list":
             result = sources.list_sources()
         elif args.command == "run":
-            result = run_queue(args.repo, args.ref, args.workers, args.timeout)
-            print_json(result)
-            return int(any(row["status"] != "completed" for row in result["results"]))
+            result = submit_batch(args.repo, args.ref, args.workers, args.timeout)
+        elif args.command == "worker":
+            serve_queue()
+            return 0
         elif args.command == "runs":
             result = sources.list_runs(args.repo)
         elif args.command == "remove":
