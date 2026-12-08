@@ -175,7 +175,7 @@ class DashboardDatabaseTests(unittest.TestCase):
             study = pipeline.get_run(db, initial)["study_id"]
             pipeline.insert_run(db, str(review), study, "reviews", {"repository": repo})
             pipeline.set_run_status(db, review, "completed")
-            batches.insert_batch(db, batch, [repo], None, 1, 600)
+            batches.insert_batch(db, batch, [(repo, None)], 1, 600)
             batches.start_job(db, batch, 1)
         self.addCleanup(_finish_fixture_job, batch)
         client = _client()

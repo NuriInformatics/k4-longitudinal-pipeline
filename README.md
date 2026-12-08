@@ -33,7 +33,7 @@ Pipeline mengambil issue dari GitHub, menghitung churn dari riwayat Git, dan men
 
    CLI langsung mengembalikan JSON berisi ID batch, jumlah repo, jumlah slot, waktu pengajuan, dan `dashboard_url`. Exit code 0 berarti antrean tersimpan, bukan semua repo berhasil. Buka link tersebut untuk melihat waktu mulai aktual, status setiap repo, dan log halaman/bulan, retry, serta error. Tidak perlu membiarkan terminal terbuka. Repo yang masih mengantre atau berjalan tidak bisa diajukan dua kali.
 
-   Worker Podman mengerjakan satu batch pada satu waktu, maksimal lima repo paralel. `--retry-timeout` (alias `--timeout`) mengatur jatah retry dalam detik, default 600, **sejak operasi jaringan pertama gagal sementara**, bukan sejak job mulai. Kesalahan permanen seperti SHA salah atau HTTP 401 langsung gagal. Jika satu repo gagal, slotnya dipakai repo berikutnya. Ulangi repo yang gagal dengan `run --repo` untuk memakai checkpoint yang tersedia; dataset yang sudah beku tetap tersimpan. Setelah restart worker, pekerjaan yang terputus diantrekan ulang dan memakai checkpoint yang tersedia. Repo besar dapat melewati 600 detik selama masih berjalan normal. GitHub Search membatasi 1.000 hasil per bulan. Kecocokan ID bukan sensus historis; metrik event, PR, dan review tetap `observed_*` dengan cakupan tidak terverifikasi. Median tanpa observasi dan metrik kode parsial tidak dianggap nol.
+   Worker Podman mengerjakan satu batch pada satu waktu, maksimal lima repo paralel. `--retry-timeout` (alias `--timeout`) mengatur jatah retry per operasi, default 600 detik, **sejak kegagalan sementara pertama**, bukan sejak job mulai. Ini berlaku untuk operasi jaringan dan menunggu lock repo atau slot worker. Setelah lock didapat, tahap jaringan punya jatah retry sendiri. Kesalahan permanen seperti SHA salah atau HTTP 401 langsung gagal. Jika satu repo gagal, slotnya dipakai repo berikutnya. Setelah restart, pekerjaan yang terputus diantrekan ulang dan memakai checkpoint yang tersedia. Dataset beku tetap tersimpan. Repo besar dapat melewati 600 detik selama pekerjaan berjalan normal. GitHub Search membatasi 1.000 hasil per bulan. Kecocokan ID bukan sensus historis; metrik event, PR, dan review tetap `observed_*` dengan cakupan tidak terverifikasi. Median tanpa observasi dan metrik kode parsial tidak dianggap nol.
 
 Registri baru kosong. `initial` dan `incremental` mengambil hingga 100 entri per halaman secara default; CLI tidak membatasi jumlah halaman kecuali `--max-pages` diberikan. Ini mengikuti halaman yang disediakan GitHub, bukan jaminan cakupan historis. Setelah `make up`, `./pipeline` dan `pipeline` menjalankan perintah di container CLI sementara lewat `podman-compose -p longitudinal run --rm -T --no-deps worker`. `run` hanya mengisi antrean; container worker layanan yang mengambil data GitHub. Pemanggilan CLI tidak memulai ulang layanan; data tetap di volume PostgreSQL.
 
@@ -53,6 +53,15 @@ Buka [dashboard](http://127.0.0.1:8000/dashboard). Menu **Runs** menampilkan riw
 
 ## Pemulihan dan reproduksi
 
-Jika run berhenti, cek `./pipeline runs --repo OWNER/REPO`, lalu lanjutkan ID yang sama dengan `./pipeline resume --run-id RUN_ID`. Jalankan `./pipeline incremental --repo OWNER/REPO` setelah baseline selesai. Data kosong bukan bukti bahwa resource sudah diperiksa; outcome label hanya terisi bila ID issue cocok dengan Search.
+Jika batch sudah berakhir dengan kegagalan:
+
+```bash
+./pipeline retry --batch ID --repo OWNER/REPO  # uji satu repo yang gagal
+./pipeline retry --batch ID                    # antrekan sisa repo gagal
+```
+
+Gunakan ID batch lama dari menu **Runs**. Perintah membuat batch baru dengan ref dan jatah retry yang sama; batch lama tidak diubah. Repo yang sudah sukses di batch lebih baru dilewati. Jika repo target nonaktif atau masih punya job terbuka, permintaan ditolak tanpa menulis batch parsial. Status **Menunggu lock repositori** atau **Menunggu slot worker** berarti worker masih mencoba, bukan gagal. Jika jatah tunggu habis, periksa sesi PostgreSQL lama sebelum mengulang. Worker tidak menutup sesi DB secara otomatis.
+
+Jika run ingestion berhenti, cek `./pipeline runs --repo OWNER/REPO`, lalu lanjutkan ID yang sama dengan `./pipeline resume --run-id RUN_ID`. Jalankan `./pipeline incremental --repo OWNER/REPO` setelah baseline selesai. Data kosong bukan bukti bahwa resource sudah diperiksa; outcome label hanya terisi bila ID issue cocok dengan Search.
 
 Untuk dataset beku, gunakan [query analisis](sql/analysis/README.md) dan [build laporan lokal](docs/README.md). Hasil dapat diulang dari snapshot rilis yang sama, bukan dengan mengandalkan keadaan GitHub saat ini.

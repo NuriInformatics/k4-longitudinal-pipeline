@@ -145,12 +145,21 @@ def _batch_state(batch_id: UUID, page: int, *, after: int) -> dict:
     log_page = logs[:_LOG_PAGE_SIZE]
     return {
         "batch": _batch_view(batch),
-        "jobs": [{**job, "status_label": _STATUS[job["status"]]} for job in jobs],
+        "jobs": [{**job, "status_label": _job_status(job)} for job in jobs],
         "has_next": batch["total"] > page * _PAGE_SIZE,
         "logs": log_page,
         "more_logs": len(logs) > _LOG_PAGE_SIZE,
         "after": log_page[-1]["id"] if log_page else str(after),
     }
+
+
+def _job_status(job: dict) -> str:
+    if job["status"] == "running":
+        if job.get("waiting_for") == "repository":
+            return "Menunggu lock repositori"
+        if job.get("waiting_for") == "slot":
+            return "Menunggu slot worker"
+    return _STATUS[job["status"]]
 
 
 def _batch_view(row: dict) -> dict:

@@ -8,6 +8,9 @@
   <p class="muted">Dikirim <time datetime="{{ batch.submitted_at.isoformat() }}">{{ batch.submitted_at.isoformat(timespec='seconds') }}</time> · Maks. {{ batch.workers }} worker · Jatah retry {{ batch.retry_seconds }} detik</p>
   <p class="muted">Mulai <span id="run-started">{{ batch.started_at.isoformat(timespec='seconds') if batch.started_at else 'Belum mulai' }}</span> · Selesai <span id="run-finished">{{ batch.finished_at.isoformat(timespec='seconds') if batch.finished_at else 'Belum selesai' }}</span></p>
   <p class="hint" id="run-progress" role="status">{{ batch.status_label }} · {{ batch.done }}/{{ batch.total }} repositori diproses · {{ batch.failed }} gagal</p>
+  {% if batch.finished_at and batch.failed %}
+  <p class="hint">Antrekan ulang repo yang gagal: <code>./pipeline retry --batch {{ batch.id }}</code></p>
+  {% endif %}
 
   <section class="activity panel" aria-labelledby="run-log-heading">
     <div class="row">

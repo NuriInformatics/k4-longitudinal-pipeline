@@ -1,6 +1,7 @@
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from http import HTTPStatus
+from time import sleep
 from uuid import UUID
 
 from psycopg import Connection
@@ -11,6 +12,7 @@ from app.database import raw as raw_repo
 from app.database.connection import connect
 from app.database.github import operational
 from app.helpers import constants
+from app.helpers.retry import RetryWindow
 from app.ingestion.loading import load_and_integrate
 from app.ingestion.transport.github import (
     GitHubError,
@@ -27,7 +29,9 @@ class InjectedFailure(RuntimeError):
 
 
 class WorkerBusy(ValueError):
-    pass
+    def __init__(self, message: str, *, resource: str):
+        super().__init__(message)
+        self.resource = resource
 
 
 def execute(
@@ -66,16 +70,43 @@ def execute(
 
 @contextmanager
 def repository_session(
-    repository: str, locked_db: Connection[DictRow] | None = None, *, worker=False
+    repository: str,
+    locked_db: Connection[DictRow] | None = None,
+    *,
+    worker=False,
+    wait_seconds: int | None = None,
+    progress: Callable[..., None] | None = None,
 ):
     if locked_db is not None:
         yield locked_db
         return
+    window = RetryWindow(wait_seconds)
+    waiting_for = None
+    with ExitStack() as stack:
+        while True:
+            window.remaining()
+            try:
+                db = stack.enter_context(_acquire_repository(repository, worker))
+            except WorkerBusy as error:
+                if wait_seconds is None:
+                    raise
+                window.fail(str(error))
+                if progress and waiting_for != error.resource:
+                    progress(constants.WORKER_WAIT_STAGE, resource=error.resource)
+                waiting_for = error.resource
+                sleep(min(window.remaining(), constants.WORKER_LOCK_POLL_SECONDS))
+            else:
+                break
+        yield db
+
+
+@contextmanager
+def _acquire_repository(repository: str, worker: bool):
     with connect(autocommit=True) as db:
         if not pipeline_repo.try_repository_lock(db, repository):
-            raise WorkerBusy("Repository is in use; retry later")
+            raise WorkerBusy("Lock repositori masih sibuk", resource="repository")
         if worker and not pipeline_repo.try_worker_slot(db):
-            raise WorkerBusy("All worker slots are busy; retry later")
+            raise WorkerBusy("Semua slot worker masih sibuk", resource="slot")
         yield db
 
 

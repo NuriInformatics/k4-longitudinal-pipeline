@@ -18,7 +18,7 @@ from app.pipeline.datasets.issue_audit import IssueAuditError, read_issue_audits
 from app.pipeline.datasets.issue_coverage import IssueCoverageError, read_issue_coverage
 from app.pipeline.datasets.monthly_dataset import StudyObservationError
 from app.pipeline.datasets.verify_issue_coverage import verify_issue_month
-from app.pipeline.runs.batch import submit_batch
+from app.pipeline.runs.batch import retry_batch, submit_batch
 from app.pipeline.runs.dispatcher import serve_queue
 from app.pipeline.runs.runner import InjectedFailure, WorkerBusy, execute
 from app.pipeline.runs.runs import (
@@ -65,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
             result = sources.list_sources()
         elif args.command == "run":
             result = submit_batch(args.repo, args.ref, args.workers, args.timeout)
+        elif args.command == "retry":
+            result = retry_batch(args.batch, args.repo)
         elif args.command == "worker":
             serve_queue()
             return 0

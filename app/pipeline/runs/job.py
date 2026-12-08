@@ -33,7 +33,9 @@ def run_repository(
     study = load_study()
     repository = _study_repository(study, repository)
 
-    with repository_session(repository, worker=True) as db:
+    with repository_session(
+        repository, worker=True, wait_seconds=retry_seconds, progress=_progress
+    ) as db:
         with db.transaction():
             source = require_active_source(db, repository)
         _progress("git_mirror")

@@ -1,5 +1,7 @@
 from uuid import UUID
 
+from app.helpers import constants
+
 _SUMMARY = """
     SELECT batch.id, batch.submitted_at, batch.started_at, batch.finished_at,
            batch.workers, batch.retry_seconds, counts.*
@@ -30,12 +32,20 @@ def batch_summary(db, batch_id: UUID) -> dict | None:
 def batch_jobs(db, batch_id: UUID, *, limit: int, offset: int) -> list[dict]:
     return db.execute(
         """
-        SELECT position, repository, status, started_at, finished_at, error
-        FROM pipeline.batch_jobs
-        WHERE batch_id = %s
-        ORDER BY position LIMIT %s OFFSET %s
+        SELECT job.position, job.repository, job.status, job.started_at, job.finished_at,
+               job.error, split_part(latest.message, 'resource=', 2) AS waiting_for
+        FROM pipeline.batch_jobs AS job
+        LEFT JOIN LATERAL (
+            SELECT message FROM pipeline.batch_logs AS log
+            WHERE log.batch_id = job.batch_id AND log.position = job.position
+              AND log.logged_at >= job.started_at
+              AND log.message NOT LIKE 'still running (%%'
+            ORDER BY log.id DESC LIMIT 1
+        ) AS latest ON job.status = 'running' AND latest.message LIKE %s
+        WHERE job.batch_id = %s
+        ORDER BY job.position LIMIT %s OFFSET %s
         """,
-        (batch_id, limit, offset),
+        (f"{constants.WORKER_WAIT_STAGE} resource=%", batch_id, limit, offset),
     ).fetchall()
 
 

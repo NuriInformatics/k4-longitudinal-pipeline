@@ -45,6 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         help=f"Jatah retry sejak error sementara pertama (default: {constants.DEFAULT_RUN_TIMEOUT} detik)",
     )
+    retry = commands.add_parser(
+        "retry", help="Antrekan ulang job yang gagal dalam batch"
+    )
+    retry.add_argument("--batch", type=UUID, required=True, metavar="ID")
+    retry.add_argument("--repo", metavar="OWNER/REPO", help="Ulangi hanya repo ini")
     runs = commands.add_parser("runs", help="Lihat riwayat run satu repo")
     runs.add_argument("--repo", required=True, metavar="OWNER/REPO")
     remove = commands.add_parser(

@@ -10,8 +10,7 @@ _BATCH_LOCK_KEY = 289112027
 def insert_batch(
     db: Connection[DictRow],
     batch_id: UUID,
-    repositories: list[str],
-    ref: str | None,
+    jobs: list[tuple[str, str | None]],
     workers: int,
     retry_seconds: int,
 ) -> dict:
@@ -27,10 +26,37 @@ def insert_batch(
             "INSERT INTO pipeline.batch_jobs (batch_id, position, repository, ref) VALUES (%s, %s, %s, %s)",
             [
                 (batch_id, pos, repository, ref)
-                for pos, repository in enumerate(repositories, 1)
+                for pos, (repository, ref) in enumerate(jobs, 1)
             ],
         )
     return batch
+
+
+def read_batch(db: Connection[DictRow], batch_id: UUID) -> dict | None:
+    return db.execute(
+        "SELECT workers, retry_seconds, finished_at FROM pipeline.batches WHERE id = %s",
+        (batch_id,),
+    ).fetchone()
+
+
+def retryable_jobs(db: Connection[DictRow], batch_id: UUID) -> list[dict]:
+    return db.execute(
+        """
+        SELECT job.repository, job.ref
+        FROM pipeline.batch_jobs AS job
+        JOIN pipeline.batches AS original ON original.id = job.batch_id
+        WHERE job.batch_id = %s AND job.status = 'failed'
+          AND NOT EXISTS (
+              SELECT 1 FROM pipeline.batch_jobs AS newer
+              JOIN pipeline.batches AS batch ON batch.id = newer.batch_id
+              WHERE lower(newer.repository) = lower(job.repository)
+                AND newer.status = 'completed'
+                AND (batch.submitted_at, batch.id) > (original.submitted_at, original.id)
+          )
+        ORDER BY job.position
+        """,
+        (batch_id,),
+    ).fetchall()
 
 
 def open_job(db: Connection[DictRow], repository: str) -> dict | None:

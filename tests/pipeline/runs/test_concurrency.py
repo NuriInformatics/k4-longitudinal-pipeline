@@ -5,10 +5,14 @@ import time
 import unittest
 from contextlib import ExitStack
 from select import select
+from unittest.mock import Mock, patch
 
 from app.database import pipeline as pipeline_repo
 from app.database.connection import connect
+from app.helpers import constants
+from app.helpers.retry import RetryBudgetExhausted
 from app.ingestion.transport.rate_limit import GitHubCooldown
+from app.pipeline.runs import runner
 from tests.pipeline.support import prepare_test_database, requires_postgres
 
 REPOSITORY = "owner/sample"
@@ -83,6 +87,50 @@ class ConcurrencyTests(unittest.TestCase):
                     finally:
                         if holder.poll() is None:
                             holder.kill()
+
+    def test_job_waits_for_old_worker_slots_without_holding_its_repository_lock(self):
+        progress = Mock()
+        with ExitStack() as old_workers:
+            for _ in range(constants.WORKER_SLOTS):
+                db = old_workers.enter_context(connect(autocommit=True))
+                self.assertTrue(pipeline_repo.try_worker_slot(db))
+
+            def release_old_slots(_):
+                with connect(autocommit=True) as auditor:
+                    self.assertTrue(
+                        pipeline_repo.try_repository_lock(auditor, REPOSITORY)
+                    )
+                old_workers.close()
+
+            with (
+                patch.object(runner, "sleep", side_effect=release_old_slots) as pause,
+                runner.repository_session(
+                    REPOSITORY, worker=True, wait_seconds=10, progress=progress
+                ) as db,
+            ):
+                self.assertFalse(db.closed)
+            pause.assert_called_once()
+        progress.assert_called_once_with(constants.WORKER_WAIT_STAGE, resource="slot")
+
+    def test_repository_wait_is_bounded(self):
+        progress = Mock()
+        with (
+            connect(autocommit=True) as holder,
+            patch("app.helpers.retry.monotonic", side_effect=[0, 0, 1]),
+            patch.object(runner, "sleep") as pause,
+        ):
+            self.assertTrue(pipeline_repo.try_repository_lock(holder, REPOSITORY))
+            with (
+                self.assertRaisesRegex(RetryBudgetExhausted, "Lock repositori"),
+                runner.repository_session(
+                    REPOSITORY, worker=True, wait_seconds=1, progress=progress
+                ),
+            ):
+                self.fail("Repository lock was not released by its owner")
+            pause.assert_called_once_with(1)
+        progress.assert_called_once_with(
+            constants.WORKER_WAIT_STAGE, resource="repository"
+        )
 
     def test_cooldown_is_shared_and_only_extended(self):
         self.addCleanup(_reset_cooldown)

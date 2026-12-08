@@ -7,6 +7,7 @@ from app.api.bootstrap import provision_reader
 from app.api.main import create_app
 from app.database import batch_reads, batches, sources
 from app.database.connection import connect
+from app.helpers import constants
 from app.pipeline.runs import batch, dispatcher
 from app.pipeline.sources import SourceError, remove_source
 from tests.pipeline.support import prepare_test_database, requires_postgres
@@ -45,12 +46,15 @@ class BatchQueueTests(unittest.TestCase):
         self.assertEqual(scheduled["id"], batch_id)
 
         def job(*args, progress):
-            progress("ingest_issues page=2")
+            progress(f"{constants.WORKER_WAIT_STAGE} resource=slot")
+            progress(f"still running ({constants.WORKER_WAIT_STAGE})")
             state = client.get(updates).json
             self.assertEqual(state["batch"]["running"], 1)
-            self.assertEqual(
-                [row["message"] for row in state["logs"]], ["ingest_issues page=2"]
-            )
+            self.assertEqual(state["jobs"][0]["status_label"], "Menunggu slot worker")
+            progress("ingest_issues page=2")
+            state = client.get(updates).json
+            self.assertEqual(state["jobs"][0]["status_label"], "Berjalan")
+            self.assertEqual(state["logs"][-1]["message"], "ingest_issues page=2")
             return {"status": "failed", "stage": "ingest_issues", "error": "HTTP 401"}
 
         with patch.object(dispatcher, "run_job", side_effect=job):
@@ -70,18 +74,66 @@ class BatchQueueTests(unittest.TestCase):
             db.execute("SET LOCAL ROLE k4_dashboard_reader")
             self.assertEqual(batch_reads.batch_summary(db, batch_id)["failed"], 1)
             self.assertEqual(
-                len(batch_reads.batch_logs(db, batch_id, after=0, limit=100)), 2
+                len(batch_reads.batch_logs(db, batch_id, after=0, limit=100)), 4
             )
             self.assertEqual(
                 batch_reads.batch_jobs(db, batch_id, limit=50, offset=0)[0]["error"],
                 "HTTP 401",
             )
 
+    def test_retry_preserves_history_and_skips_successful_repositories(self):
+        old = uuid4()
+        names = [f"retry-fixture/{name}" for name in ("done", "first", "second")]
+        jobs = list(
+            zip(names, [None, "refs/heads/first", "refs/tags/second"], strict=True)
+        )
+        with connect() as db:
+            for github_id, name in enumerate(names, start=772010):
+                sources.activate_source(db, github_id, name)
+            batches.insert_batch(db, old, jobs, 3, 720)
+            for position, status in enumerate(("completed", "failed", "failed"), 1):
+                batches.start_job(db, old, position)
+                batches.finish_job(db, old, position, {"status": status}, None)
+        with self.assertRaisesRegex(SourceError, "masih berjalan"):
+            batch.retry_batch(old)
+        with connect() as db:
+            batches.finish_batch(db, old)
+        with self.assertRaisesRegex(SourceError, "Tidak ada job gagal"):
+            batch.retry_batch(old, names[0])
+
+        receipt = batch.retry_batch(old, names[1].upper())
+        self.assertEqual(receipt["retry_of"], old)
+        self.assertEqual(receipt["retry_budget_seconds"], 720)
+        with self.assertRaisesRegex(SourceError, "masih dalam antrean"):
+            batch.retry_batch(old)
+        with connect() as db:
+            retry_id = receipt["batch_id"]
+            self.assertEqual(batches.queued_jobs(db, retry_id)[0]["ref"], jobs[1][1])
+            batches.start_job(db, retry_id, 1)
+            batches.finish_job(db, retry_id, 1, {"status": "completed"}, None)
+            batches.finish_batch(db, retry_id)
+
+        remaining = batch.retry_batch(old)
+        with connect() as db:
+            pending = batches.queued_jobs(db, remaining["batch_id"])
+            self.assertEqual(
+                [(job["repository"], job["ref"]) for job in pending], jobs[2:]
+            )
+            self.assertEqual(batch_reads.batch_summary(db, old)["failed"], 2)
+            self.assertEqual(batch_reads.batch_summary(db, old)["completed"], 1)
+            batches.start_job(db, remaining["batch_id"], 1)
+            batches.finish_job(
+                db, remaining["batch_id"], 1, {"status": "completed"}, None
+            )
+            batches.finish_batch(db, remaining["batch_id"])
+        with self.assertRaisesRegex(SourceError, "Tidak ada job gagal"):
+            batch.retry_batch(old)
+
     def test_caps_worker_pool_and_recovers_only_unfinished_jobs(self):
         batch_id = uuid4()
         names = [f"batch-fixture/repo-{index}" for index in range(7)]
         with connect() as db:
-            batches.insert_batch(db, batch_id, names, None, 5, 600)
+            batches.insert_batch(db, batch_id, [(name, None) for name in names], 5, 600)
             batches.start_job(db, batch_id, 1)
             batches.start_job(db, batch_id, 7)
             batches.finish_job(db, batch_id, 7, {"status": "completed"}, None)
