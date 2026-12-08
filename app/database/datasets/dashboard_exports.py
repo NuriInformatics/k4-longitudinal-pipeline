@@ -16,7 +16,7 @@ def selected_versions(db, anchor, repository):
     ).fetchall()
 
 
-def read_export(db, versions, *, start, end, limit=None):
+def read_export(db, versions, *, start, end, limit=None, offset=0):
     return db.execute(
         """
         SELECT version.input_manifest->>'repository' AS repo,
@@ -51,13 +51,14 @@ def read_export(db, versions, *, start, end, limit=None):
           AND (%(start)s::date IS NULL OR pair.month >= %(start)s)
           AND (%(end)s::date IS NULL OR pair.month <= %(end)s)
         ORDER BY lower(version.input_manifest->>'repository'), pair.month, pair.repository_id
-        LIMIT %(limit)s
+        LIMIT %(limit)s OFFSET %(offset)s
         """,
         {
             "versions": [version["dataset_version_id"] for version in versions],
             "start": start,
             "end": end,
             "limit": limit,
+            "offset": offset,
         },
     ).fetchall()
 

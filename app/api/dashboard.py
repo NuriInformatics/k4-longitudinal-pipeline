@@ -1,5 +1,6 @@
 import csv
 import io
+import re
 from uuid import UUID
 
 from flask import Blueprint, abort, make_response, render_template, request
@@ -11,7 +12,7 @@ from app.database.datasets import dashboard_exports, dataset_reads
 from app.helpers import constants
 
 bp = Blueprint("dashboard", __name__)
-_PREVIEW_LIMIT = 50
+_PAGE_SIZE = 50
 _STATUS = {
     "pending": "Menunggu",
     "running": "Berjalan",
@@ -68,7 +69,9 @@ def _repo_detail(db, repository):
 
 @bp.get("/dashboard/dataset")
 def dataset():
-    repository, version_id, dates = _dataset_args()
+    repository, version_id, dates = _dataset_args(paginated=True)
+    page = _page_number()
+    offset = (page - 1) * _PAGE_SIZE
     with connect() as db:
         db.read_only = True
         repositories = dashboard_exports.dataset_repositories(db)
@@ -81,11 +84,13 @@ def dataset():
         )
         rows = (
             dashboard_exports.read_export(
-                db, included, **dates, limit=_PREVIEW_LIMIT + 1
+                db, included, **dates, limit=_PAGE_SIZE + 1, offset=offset
             )
             if included
             else []
         )
+    if page > 1 and not rows:
+        abort(404, description="Halaman dataset tidak tersedia.")
     return render_template(
         "dashboard/dataset.html",
         repositories=repositories,
@@ -94,8 +99,10 @@ def dataset():
         anchor=anchor,
         included=included,
         dates=dates,
-        rows=rows[:_PREVIEW_LIMIT],
-        truncated=len(rows) > _PREVIEW_LIMIT,
+        rows=rows[:_PAGE_SIZE],
+        page=page,
+        offset=offset,
+        has_next=len(rows) > _PAGE_SIZE,
     )
 
 
@@ -130,8 +137,16 @@ def _csv_cell(value):
     return value
 
 
-def _dataset_args():
-    filters.check_keys(request.args, {"repo", "version", "from", "to"})
+def _page_number():
+    value = request.args.get("page", "1")
+    if not re.fullmatch(r"[1-9][0-9]{0,8}", value):
+        abort(400, description="Nomor halaman tidak valid.")
+    return int(value)
+
+
+def _dataset_args(*, paginated=False):
+    allowed = {"repo", "version", "from", "to"}
+    filters.check_keys(request.args, allowed | {"page"} if paginated else allowed)
     args = request.args.copy()
     for key in list(args):
         if not args[key]:

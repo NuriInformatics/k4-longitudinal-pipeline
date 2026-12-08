@@ -1,7 +1,11 @@
 import csv
 import io
+import re
 import unittest
+from datetime import UTC, date, datetime
+from html import unescape
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from app.database import pipeline
@@ -26,7 +30,13 @@ class DashboardValidationTests(unittest.TestCase):
                 "/dashboard?repo=a/b&repo=a/b",
                 "/dashboard/dataset?version=bad",
                 "/dashboard/dataset?from=2025-12&to=2025-01",
+                "/dashboard/dataset?page=0",
+                "/dashboard/dataset?page=-1",
+                "/dashboard/dataset?page=",
+                "/dashboard/dataset?page=9999999999",
+                "/dashboard/dataset?page=1&page=2",
                 "/dashboard/dataset.csv",
+                f"/dashboard/dataset.csv?version={uuid4()}&page=2",
                 f"/dashboard/dataset.csv?version={uuid4()}&limit=1",
             )
             for path in paths:
@@ -36,6 +46,75 @@ class DashboardValidationTests(unittest.TestCase):
             self.assertEqual(denied.status_code, 405)
             self.assertIn("GET", denied.headers["Allow"])
             db.assert_not_called()
+
+    def test_pagination_and_csv_keep_resolved_version_and_filters(self):
+        client = _client()
+        repository = "Fixture/Repo"
+        anchor = {
+            "dataset_version_id": uuid4(),
+            "repository": repository,
+            "built_at": datetime(2023, 1, 1, tzinfo=UTC),
+            "transform_version": "test",
+        }
+        rows = [
+            {
+                "month": date(2023, 1, 1),
+                "repo": repository,
+                "churn": index,
+                "next_month_bug_labeled_issues": None,
+                "outcome_month": None,
+            }
+            for index in range(51)
+        ]
+        db = "app.api.dashboard."
+        with (
+            patch(db + "connect"),
+            patch(db + "dashboard_exports.dataset_repositories", return_value=[anchor]),
+            patch(db + "dataset_reads.list_versions", side_effect=[[anchor], [], []]),
+            patch(db + "dataset_reads.read_version", return_value=anchor),
+            patch(
+                db + "dashboard_exports.read_export",
+                side_effect=[rows, rows[-1:], rows, []],
+            ) as read,
+        ):
+            path = "/dashboard/dataset?repo=Fixture/Repo&from=2023-01&to=2023-12"
+            first = client.get(path).get_data(as_text=True)
+            self.assertIn("Halaman 1 · Baris 1–50", first)
+            self.assertIn("Versi dataset repositori", first)
+            self.assertNotIn('rel="prev"', first)
+            next_url = unescape(re.search(r'href="([^"]+)" rel="next"', first)[1])
+            query = parse_qs(urlsplit(next_url).query)
+            expected = {
+                "repo": [repository],
+                "version": [str(anchor["dataset_version_id"])],
+                "from": ["2023-01"],
+                "to": ["2023-12"],
+            }
+            self.assertEqual(query, {**expected, "page": ["2"]})
+
+            second = client.get(next_url).get_data(as_text=True)
+            self.assertIn("Halaman 2 · Baris 51–51", second)
+            self.assertIn(f'value="{anchor["dataset_version_id"]}" selected', second)
+            self.assertIn('rel="prev"', second)
+            self.assertNotIn('rel="next"', second)
+            export_url = unescape(re.search(r'href="([^"]+)">Unduh CSV', second)[1])
+            self.assertEqual(parse_qs(urlsplit(export_url).query), expected)
+            self.assertEqual(
+                len(client.get(export_url).get_data(as_text=True).splitlines()), 52
+            )
+            self.assertEqual(
+                client.get(next_url.replace("page=2", "page=3")).status_code, 404
+            )
+            dates = {"start": date(2023, 1, 1), "end": date(2023, 12, 1)}
+            self.assertEqual(
+                [call.kwargs for call in read.call_args_list],
+                [
+                    {**dates, "limit": 51, "offset": 0},
+                    {**dates, "limit": 51, "offset": 50},
+                    dates,
+                    {**dates, "limit": 51, "offset": 100},
+                ],
+            )
 
 
 @requires_flask
@@ -79,7 +158,14 @@ class DashboardDatabaseTests(unittest.TestCase):
         client = _client()
         page = client.get(f"/dashboard/dataset?version={anchor}")
         self.assertEqual(page.status_code, 200)
-        self.assertIn(b"50 baris pertama", page.data)
+        self.assertIn("Halaman 1 · Baris 1–50".encode(), page.data)
+        self.assertIn(b"Versi acuan gabungan", page.data)
+        page_two = client.get(f"/dashboard/dataset?version={anchor}&page=2")
+        self.assertEqual(page_two.status_code, 200)
+        self.assertIn("Halaman 2 · Baris 51–72".encode(), page_two.data)
+        self.assertEqual(
+            client.get(f"/dashboard/dataset?version={anchor}&page=3").status_code, 404
+        )
         rows = _csv_rows(client, anchor)
         self.assertEqual(len(rows), 72)
         self.assertEqual(

@@ -5,17 +5,21 @@
 {% if not repositories %}
   <p class="panel">Belum ada versi dataset tersimpan.</p>
 {% else %}
+{% set from_month = dates.start.strftime('%Y-%m') if dates.start else none %}
+{% set to_month = dates.end.strftime('%Y-%m') if dates.end else none %}
+{% set months = {'from': from_month, 'to': to_month} %}
 <form class="filters" method="get" action="{{ url_for('dashboard.dataset') }}">
-  <div><label for="repo">Repositori</label><select id="repo" name="repo">
+  {% for name, month in months.items() %}{% if month %}<input type="hidden" name="{{ name }}" value="{{ month }}">{% endif %}{% endfor %}
+  <div><label for="repo">Cakupan repositori</label><select id="repo" name="repo">
     <option value="">Semua repositori</option>
     {% for item in repositories %}<option{% if repository and item.repository|lower == repository|lower %} selected{% endif %}>{{ item.repository }}</option>{% endfor %}
   </select></div>
-  <button type="submit">Pilih repo</button>
+  <button type="submit">Terapkan cakupan</button>
 </form>
 {% if anchor %}
 <form class="filters" method="get" action="{{ url_for('dashboard.dataset') }}">
   {% if repository %}<input type="hidden" name="repo" value="{{ repository }}">{% endif %}
-  <div><label for="version">{{ 'Versi dataset' if repository else 'Versi acuan' }}</label><select id="version" name="version">
+  <div><label for="version">{{ 'Versi dataset repositori' if repository else 'Versi acuan gabungan' }}</label><select id="version" name="version"{% if not repository %} aria-describedby="anchor-note"{% endif %}>
     {% if anchor.dataset_version_id not in versions|map(attribute='dataset_version_id') %}
       <option value="{{ anchor.dataset_version_id }}" selected>{{ anchor.repository }} · {{ anchor.built_at.strftime('%Y-%m-%d %H:%M %Z') }} · {{ (anchor.dataset_version_id|string)[:8] }}</option>
     {% endif %}
@@ -23,11 +27,12 @@
       <option value="{{ item.dataset_version_id }}"{% if item.dataset_version_id == anchor.dataset_version_id %} selected{% endif %}>{{ item.repository }} · {{ item.built_at.strftime('%Y-%m-%d %H:%M %Z') }} · {{ (item.dataset_version_id|string)[:8] }}</option>
     {% endfor %}
   </select></div>
-  <div><label for="from">Dari bulan</label><input id="from" name="from" type="month" value="{{ dates.start.strftime('%Y-%m') if dates.start else '' }}"></div>
-  <div><label for="to">Sampai bulan</label><input id="to" name="to" type="month" value="{{ dates.end.strftime('%Y-%m') if dates.end else '' }}"></div>
-  <button type="submit">Terapkan filter</button>
+  <div><label for="from">Dari bulan</label><input id="from" name="from" type="month" value="{{ from_month or '' }}"></div>
+  <div><label for="to">Sampai bulan</label><input id="to" name="to" type="month" value="{{ to_month or '' }}"></div>
+  <button type="submit">Terapkan versi dan bulan</button>
 </form>
-<p class="muted hint">Kosongkan kedua bulan untuk seluruh periode. {% if not repository %}Gabungan mencakup versi terakhir tiap repo dari studi dan transformasi yang sama, hingga versi acuan.{% endif %}</p>
+{% if not repository %}<p class="muted hint" id="anchor-note">Nama repositori pada versi acuan bukan filter. Gabungan memakai versi terakhir tiap repositori dari studi dan transformasi yang sama, hingga versi acuan.</p>{% endif %}
+<p class="muted hint">Kosongkan kedua bulan untuk seluruh periode.</p>
 <details class="hint">
   <summary>{{ included|length }} repositori dalam pilihan · {{ anchor.transform_version }}</summary>
   <ul class="versions">
@@ -36,7 +41,7 @@
 </details>
 {% if rows %}
 <table aria-describedby="reading-note">
-  <caption>{% if truncated %}50 baris pertama. CSV mencakup semua baris sesuai filter.{% else %}{{ rows|length }} baris{% endif %}</caption>
+  <caption>Halaman {{ page }} · Baris {{ offset + 1 }}–{{ offset + rows|length }}</caption>
   <thead><tr><th scope="col">Bulan dasar</th><th scope="col">Churn (baris)</th><th scope="col">Issue berlabel bug <small>bulan berikutnya</small></th></tr></thead>
   <tbody>
     {% for row in rows %}
@@ -48,9 +53,16 @@
     {% endfor %}
   </tbody>
 </table>
+{% set selection = dict(months, repo=repository, version=anchor.dataset_version_id) %}
+{% if page > 1 or has_next %}
+<nav class="hint" aria-label="Navigasi halaman dataset">
+  {% if page > 1 %}<a href="{{ url_for('dashboard.dataset', page=page - 1, **selection) }}" rel="prev">Sebelumnya</a>{% endif %}
+  {% if has_next %}<a href="{{ url_for('dashboard.dataset', page=page + 1, **selection) }}" rel="next">Berikutnya</a>{% endif %}
+</nav>
+{% endif %}
 <div class="row hint">
-  <p class="muted" id="reading-note">CSV juga memuat metrik kode, aktivitas, cakupan, serta sumber tiap baris.</p>
-  <a class="primary" href="{{ url_for('dashboard.export', repo=repository, version=anchor.dataset_version_id, **{'from': dates.start.strftime('%Y-%m') if dates.start else none, 'to': dates.end.strftime('%Y-%m') if dates.end else none}) }}">Unduh CSV</a>
+  <p class="muted" id="reading-note">CSV mencakup semua baris sesuai filter, termasuk metrik kode, aktivitas, cakupan, serta sumber tiap baris.</p>
+  <a class="primary" href="{{ url_for('dashboard.export', **selection) }}">Unduh CSV</a>
 </div>
 {% else %}
   <p class="panel hint">Tidak ada baris untuk versi dan rentang bulan ini.</p>
