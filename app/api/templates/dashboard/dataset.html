@@ -8,36 +8,35 @@
 {% set from_month = dates.start.strftime('%Y-%m') if dates.start else none %}
 {% set to_month = dates.end.strftime('%Y-%m') if dates.end else none %}
 {% set months = {'from': from_month, 'to': to_month} %}
-<form class="filters" method="get" action="{{ url_for('dashboard.dataset') }}">
-  {% for name, month in months.items() %}{% if month %}<input type="hidden" name="{{ name }}" value="{{ month }}">{% endif %}{% endfor %}
-  <div><label for="repo">Cakupan repositori</label><select id="repo" name="repo">
+<form class="filters" method="get" action="{{ url_for('dashboard.dataset') }}" aria-label="Filter dataset bulanan">
+  <div><label for="repo">Repositori</label><select id="repo" name="repo">
     <option value="">Semua repositori</option>
     {% for item in repositories %}<option{% if repository and item.repository|lower == repository|lower %} selected{% endif %}>{{ item.repository }}</option>{% endfor %}
   </select></div>
-  <button type="submit">Terapkan cakupan</button>
-</form>
-{% if anchor %}
-<form class="filters" method="get" action="{{ url_for('dashboard.dataset') }}">
-  {% if repository %}<input type="hidden" name="repo" value="{{ repository }}">{% endif %}
-  <div><label for="version">{{ 'Versi dataset repositori' if repository else 'Versi acuan gabungan' }}</label><select id="version" name="version"{% if not repository %} aria-describedby="anchor-note"{% endif %}>
-    {% if anchor.dataset_version_id not in versions|map(attribute='dataset_version_id') %}
-      <option value="{{ anchor.dataset_version_id }}" selected>{{ anchor.repository }} · {{ anchor.built_at.strftime('%Y-%m-%d %H:%M %Z') }} · {{ (anchor.dataset_version_id|string)[:8] }}</option>
-    {% endif %}
-    {% for item in versions %}
-      <option value="{{ item.dataset_version_id }}"{% if item.dataset_version_id == anchor.dataset_version_id %} selected{% endif %}>{{ item.repository }} · {{ item.built_at.strftime('%Y-%m-%d %H:%M %Z') }} · {{ (item.dataset_version_id|string)[:8] }}</option>
-    {% endfor %}
-  </select></div>
   <div><label for="from">Dari bulan</label><input id="from" name="from" type="month" value="{{ from_month or '' }}"></div>
   <div><label for="to">Sampai bulan</label><input id="to" name="to" type="month" value="{{ to_month or '' }}"></div>
-  <button type="submit">Terapkan versi dan bulan</button>
+  <button type="submit">Terapkan</button>
 </form>
-{% if not repository %}<p class="muted hint" id="anchor-note">Nama repositori pada versi acuan bukan filter. Gabungan memakai versi terakhir tiap repositori dari studi dan transformasi yang sama, hingga versi acuan.</p>{% endif %}
-<p class="muted hint">Kosongkan kedua bulan untuk seluruh periode.</p>
+{% if anchor %}
+{% set selection = dict(months, repo=repository, version=anchor.dataset_version_id) %}
+{% if versions and versions[0].dataset_version_id != anchor.dataset_version_id %}
+  <p class="muted hint">Versi lama ditampilkan. Terapkan filter untuk memakai versi terbaru.</p>
+{% endif %}
 <details class="hint">
-  <summary>{{ included|length }} repositori dalam pilihan · {{ anchor.transform_version }}</summary>
+  <summary>Versi dataset · {{ included|length }} repositori</summary>
+  <p>Versi terpilih: {{ anchor.built_at.strftime('%Y-%m-%d %H:%M %Z') }} · {{ anchor.transform_version }}</p>
   <ul class="versions">
     {% for item in included %}<li>{{ item.repository }} · <code>{{ item.dataset_version_id }}</code></li>{% endfor %}
   </ul>
+  {% set history = versions|rejectattr('dataset_version_id', 'equalto', anchor.dataset_version_id)|list %}
+  {% if history %}
+    <h3>Riwayat versi</h3>
+    <ul class="versions">
+      {% for item in history %}
+        <li><a href="{{ url_for('dashboard.dataset', **dict(selection, version=item.dataset_version_id)) }}">{{ item.built_at.strftime('%Y-%m-%d %H:%M %Z') }} · {{ (item.dataset_version_id|string)[:8] }}</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
 </details>
 {% if rows %}
 <table aria-describedby="reading-note">
@@ -53,7 +52,6 @@
     {% endfor %}
   </tbody>
 </table>
-{% set selection = dict(months, repo=repository, version=anchor.dataset_version_id) %}
 {% if page > 1 or has_next %}
 <nav class="hint" aria-label="Navigasi halaman dataset">
   {% if page > 1 %}<a href="{{ url_for('dashboard.dataset', page=page - 1, **selection) }}" rel="prev">Sebelumnya</a>{% endif %}

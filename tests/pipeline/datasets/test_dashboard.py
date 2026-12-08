@@ -56,6 +56,7 @@ class DashboardValidationTests(unittest.TestCase):
             "built_at": datetime(2023, 1, 1, tzinfo=UTC),
             "transform_version": "test",
         }
+        earlier = {**anchor, "dataset_version_id": uuid4()}
         rows = [
             {
                 "month": date(2023, 1, 1),
@@ -70,7 +71,7 @@ class DashboardValidationTests(unittest.TestCase):
         with (
             patch(db + "connect"),
             patch(db + "dashboard_exports.dataset_repositories", return_value=[anchor]),
-            patch(db + "dataset_reads.list_versions", side_effect=[[anchor], [], []]),
+            patch(db + "dataset_reads.list_versions", return_value=[anchor, earlier]),
             patch(db + "dataset_reads.read_version", return_value=anchor),
             patch(
                 db + "dashboard_exports.read_export",
@@ -80,7 +81,10 @@ class DashboardValidationTests(unittest.TestCase):
             path = "/dashboard/dataset?repo=Fixture/Repo&from=2023-01&to=2023-12"
             first = client.get(path).get_data(as_text=True)
             self.assertIn("Halaman 1 · Baris 1–50", first)
-            self.assertIn("Versi dataset repositori", first)
+            self.assertEqual(first.count("<form "), 1)
+            self.assertNotIn('name="version"', first)
+            self.assertNotIn("Versi lama ditampilkan", first)
+            self.assertIn("Riwayat versi", first)
             self.assertNotIn('rel="prev"', first)
             next_url = unescape(re.search(r'href="([^"]+)" rel="next"', first)[1])
             query = parse_qs(urlsplit(next_url).query)
@@ -92,9 +96,21 @@ class DashboardValidationTests(unittest.TestCase):
             }
             self.assertEqual(query, {**expected, "page": ["2"]})
 
+            history_url = unescape(
+                re.search(
+                    rf'href="([^"]+version={earlier["dataset_version_id"]}[^"]*)"',
+                    first,
+                )[1]
+            )
+            self.assertEqual(
+                parse_qs(urlsplit(history_url).query),
+                {**expected, "version": [str(earlier["dataset_version_id"])]},
+            )
             second = client.get(next_url).get_data(as_text=True)
             self.assertIn("Halaman 2 · Baris 51–51", second)
-            self.assertIn(f'value="{anchor["dataset_version_id"]}" selected', second)
+            self.assertIn(f"<option selected>{repository}</option>", second)
+            self.assertIn('type="month" value="2023-01"', second)
+            self.assertIn('type="month" value="2023-12"', second)
             self.assertIn('rel="prev"', second)
             self.assertNotIn('rel="next"', second)
             export_url = unescape(re.search(r'href="([^"]+)">Unduh CSV', second)[1])
@@ -159,7 +175,13 @@ class DashboardDatabaseTests(unittest.TestCase):
         page = client.get(f"/dashboard/dataset?version={anchor}")
         self.assertEqual(page.status_code, 200)
         self.assertIn("Halaman 1 · Baris 1–50".encode(), page.data)
-        self.assertIn(b"Versi acuan gabungan", page.data)
+        self.assertIn(b"Versi dataset", page.data)
+        self.assertIn(b"2 repositori", page.data)
+        self.assertNotIn(b'name="version"', page.data)
+        legacy_page = client.get(f"/dashboard/dataset?version={second}")
+        self.assertEqual(legacy_page.status_code, 200)
+        self.assertIn(b"Versi lama ditampilkan", legacy_page.data)
+        self.assertIn(b"1 repositori", legacy_page.data)
         page_two = client.get(f"/dashboard/dataset?version={anchor}&page=2")
         self.assertEqual(page_two.status_code, 200)
         self.assertIn("Halaman 2 · Baris 51–72".encode(), page_two.data)

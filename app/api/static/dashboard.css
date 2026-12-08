@@ -87,7 +87,6 @@ main { container-type: inline-size; }
   .back { display: none; }
 }
 .filters { display: flex; gap: .6rem .75rem; flex-wrap: wrap; align-items: end; }
-.filters + .filters { margin-top: .9rem; }
 .filters div { min-width: 0; flex: 0 1 12rem; }
 .filters div:first-of-type { flex: 0 1 24rem; }
 label { margin-bottom: .25rem; }
