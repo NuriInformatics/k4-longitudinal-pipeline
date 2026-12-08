@@ -35,6 +35,15 @@ _RESOURCE = {
     "pull_requests": "Pull request",
     "reviews": "Review PR",
 }
+_RUN_MODE = {
+    "initial": "Issue awal",
+    "incremental": "Pembaruan issue",
+    "issue-events": "Event issue",
+    "reconcile-issue-events": "Rekonsiliasi event issue",
+    "pull-requests": "Pull request",
+    "reviews": "Review PR",
+    "releases": "Rilis",
+}
 
 
 @bp.get("/dashboard")
@@ -45,7 +54,7 @@ def repositories():
         db.read_only = True
         items = reads.repository_overview(db)
         selected = _selected_repo(items, repository)
-        detail = _repo_detail(db, selected["repository"]) if selected else None
+        detail = _repo_detail(db, selected) if selected else None
     return render_template(
         "dashboard/repositories.html",
         items=items,
@@ -53,6 +62,7 @@ def repositories():
         detail=detail,
         status=_STATUS,
         resource=_RESOURCE,
+        mode=_RUN_MODE,
         capacity=constants.WORKER_SLOTS,
     )
 
@@ -66,13 +76,15 @@ def _selected_repo(items, repository):
     abort(404, description="Repositori tidak ditemukan.")
 
 
-def _repo_detail(db, repository):
+def _repo_detail(db, selected):
+    repository = selected["repository"]
+    version_id = selected["dataset_version_id"]
     runs = reads.recent_runs(db, repository)
     return {
         "runs": runs,
         "tasks": reads.run_task_summary(db, runs[0]["id"]) if runs else [],
         "worker": reads.worker_status(db, repository),
-        "snapshots": reads.recent_snapshots(db, repository),
+        "snapshots": reads.recent_snapshots(db, version_id) if version_id else [],
         "analysis": reads.recent_analysis(db, repository),
     }
 

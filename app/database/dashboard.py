@@ -16,13 +16,21 @@ def repository_overview(db) -> list[dict]:
               )
             GROUP BY lower(configuration->>'repository')
         )
-        SELECT names.*, latest.status
+        SELECT names.*, latest.batch_id, latest.status AS batch_status,
+               dataset.id AS dataset_version_id, dataset.built_at AS dataset_built_at
         FROM names
         LEFT JOIN LATERAL (
-            SELECT status FROM pipeline.runs
-            WHERE lower(configuration->>'repository') = lower(names.repository)
-            ORDER BY started_at DESC, id DESC LIMIT 1
+            SELECT job.batch_id, job.status
+            FROM pipeline.batch_jobs AS job
+            JOIN pipeline.batches AS batch ON batch.id = job.batch_id
+            WHERE lower(job.repository) = lower(names.repository)
+            ORDER BY batch.submitted_at DESC, batch.id DESC LIMIT 1
         ) AS latest ON true
+        LEFT JOIN LATERAL (
+            SELECT id, built_at FROM analytics.dataset_versions
+            WHERE lower(input_manifest->>'repository') = lower(names.repository)
+            ORDER BY built_at DESC, id DESC LIMIT 1
+        ) AS dataset ON true
         ORDER BY lower(names.repository)
         """
     ).fetchall()
@@ -102,19 +110,15 @@ def run_task_summary(db, run_id) -> list[dict]:
     ).fetchall()
 
 
-def recent_snapshots(db, repository: str) -> list[dict]:
+def recent_snapshots(db, version_id) -> list[dict]:
     return db.execute(
         """
         SELECT feature.month, feature.commit_sha, feature.snapshot_status, feature.metrics_status
         FROM analytics.repository_month_features AS feature
-        WHERE dataset_version_id = (
-            SELECT id FROM analytics.dataset_versions
-            WHERE lower(input_manifest->>'repository') = lower(%s)
-            ORDER BY built_at DESC, id DESC LIMIT 1
-        )
+        WHERE dataset_version_id = %s
         ORDER BY feature.month DESC LIMIT 12
         """,
-        (repository,),
+        (version_id,),
     ).fetchall()
 
 

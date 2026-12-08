@@ -8,7 +8,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-from app.database import pipeline
+from app.database import batches, pipeline, sources
 from app.database.connection import connect
 from tests.pipeline.datasets import dataset_support as fixture
 from tests.pipeline.datasets.test_read_api import (
@@ -165,12 +165,47 @@ class DashboardDatabaseTests(unittest.TestCase):
         self.assertIn(b"Tidak aktif untuk repo ini", idle.data)
         self.assertNotIn(b"secret-test-value", idle.data)
 
+    def test_completed_reviews_do_not_mark_pipeline_or_dataset_ready(self):
+        path = fixture.prepare_repository(self)
+        initial = fixture.ingest("initial", [])
+        repo = "Fixture/Status"
+        batch, review = uuid4(), uuid4()
+        with connect() as db:
+            sources.activate_source(db, 772099, repo)
+            study = pipeline.get_run(db, initial)["study_id"]
+            pipeline.insert_run(db, str(review), study, "reviews", {"repository": repo})
+            pipeline.set_run_status(db, review, "completed")
+            batches.insert_batch(db, batch, [repo], None, 1, 600)
+            batches.start_job(db, batch, 1)
+        self.addCleanup(_finish_fixture_job, batch)
+        client = _client()
+        url = f"/dashboard?repo={repo}"
+        running = client.get(url).get_data(as_text=True)
+        self.assertIn("Pipeline: Berjalan", running)
+        self.assertIn("Dataset: Belum tersedia", running)
+        self.assertIn("Review PR · Selesai", running)
+        self.assertIn(f'href="/dashboard/runs/{batch}"', running)
+        self.assertNotIn("Buka dataset", running)
+
+        version_id = _add_dataset(_build(path)["dataset_version_id"], repo)
+        saved = client.get(url).get_data(as_text=True)
+        self.assertIn("Pipeline: Berjalan", saved)
+        self.assertIn("Dataset: Tersedia", saved)
+        link = unescape(re.search(r'href="([^"]+)">Buka dataset', saved)[1])
+        self.assertEqual(
+            parse_qs(urlsplit(link).query),
+            {"repo": [repo], "version": [str(version_id)]},
+        )
+        self.assertEqual(client.get(link).status_code, 200)
+        _finish_fixture_job(batch)
+        self.assertIn("Pipeline: Selesai", client.get(url).get_data(as_text=True))
+
     def test_all_repositories_export_is_frozen_unpaginated_and_filtered(self):
         path = fixture.prepare_repository(self)
         fixture.ingest("initial", [])
         first = _build(path, (_coverage("2023-02-01", []),))
         anchor = first["dataset_version_id"]
-        second = _add_dataset(anchor)
+        second = _add_dataset(anchor, "Fixture/Other")
         client = _client()
         page = client.get(f"/dashboard/dataset?version={anchor}")
         self.assertEqual(page.status_code, 200)
@@ -225,6 +260,12 @@ class DashboardDatabaseTests(unittest.TestCase):
         )
 
 
+def _finish_fixture_job(batch):
+    with connect() as db:
+        batches.finish_job(db, batch, 1, {"status": "completed"}, None)
+        batches.finish_batch(db, batch)
+
+
 def _csv_rows(client, version, query=""):
     response = client.get(f"/dashboard/dataset.csv?version={version}{query}")
     assert response.status_code == 200, response.get_data(as_text=True)
@@ -232,17 +273,17 @@ def _csv_rows(client, version, query=""):
     return list(csv.DictReader(io.StringIO(response.get_data(as_text=True))))
 
 
-def _add_dataset(anchor):
+def _add_dataset(anchor, repo):
     version = uuid4()
     with connect() as db:
         db.execute(
             """
             INSERT INTO analytics.dataset_versions (id, study_id, transform_version, built_at, input_manifest)
             SELECT %s, study_id, transform_version, built_at - INTERVAL '1 second',
-                   input_manifest || '{"repository": "Fixture/Other"}'::jsonb
+                   input_manifest || jsonb_build_object('repository', %s::text)
             FROM analytics.dataset_versions WHERE id = %s
             """,
-            (version, anchor),
+            (version, repo, anchor),
         )
         db.execute(
             """
