@@ -81,6 +81,53 @@ class BatchQueueTests(unittest.TestCase):
                 "HTTP 401",
             )
 
+    def test_log_window_filters_before_limit_and_keeps_numeric_cursor_order(self):
+        batch_id = uuid4()
+        messages = [
+            "completed (freeze_dataset)",
+            "failed (study_pin): Shared rate-limit cooldown exceeds the safety bound",
+            "failed (ingest_reviews): Retry budget of 600s exhausted: HTTP 403",
+            "verify_issue_coverage month=2025-12-01 state=github_cooldown wait_seconds=24",
+            f"{constants.WORKER_WAIT_STAGE} resource=slot",
+            "ingest_reviews state=completed",
+        ]
+        with connect() as db:
+            batches.insert_batch(db, batch_id, [("log-fixture/repo", None)], 1, 600)
+            batches.start_job(db, batch_id, 1)
+            for message in messages:
+                batches.append_log(db, batch_id, 1, message)
+            db.execute(
+                """
+                INSERT INTO pipeline.batch_logs (batch_id, position, message)
+                SELECT %s, 1, 'ingest_reviews page=' || page
+                FROM generate_series(1, 250) AS page
+                """,
+                (batch_id,),
+            )
+        client = create_app().test_client()
+        path = f"/dashboard/runs/{batch_id}/updates"
+        state = client.get(path).json
+        self.assertEqual(
+            [row["message"] for row in state["logs"]],
+            [f"ingest_reviews page={page}" for page in range(51, 251)],
+        )
+        for kinds, expected in (
+            ("kind=completed&kind=failed", messages[:2]),
+            ("kind=retry_exhausted", messages[2:3]),
+            ("kind=retry", messages[3:5]),
+        ):
+            with self.subTest(kinds=kinds):
+                filtered = client.get(f"{path}?{kinds}").json
+                self.assertEqual([row["message"] for row in filtered["logs"]], expected)
+                self.assertEqual(filtered["after"], state["after"])
+        with connect() as db:
+            batches.append_log(db, batch_id, 1, "completed (freeze_dataset)")
+            batches.finish_job(db, batch_id, 1, {"status": "completed"}, None)
+            batches.finish_batch(db, batch_id)
+        newer = client.get(f"{path}?kind=completed&after={state['after']}").json
+        self.assertEqual([row["message"] for row in newer["logs"]], messages[:1])
+        self.assertGreater(int(newer["after"]), int(state["after"]))
+
     def test_retry_preserves_history_and_skips_successful_repositories(self):
         old = uuid4()
         names = [f"retry-fixture/{name}" for name in ("done", "first", "second")]

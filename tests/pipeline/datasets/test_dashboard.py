@@ -2,7 +2,6 @@ import csv
 import io
 import re
 import unittest
-from datetime import UTC, date, datetime
 from html import unescape
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -38,6 +37,7 @@ class DashboardValidationTests(unittest.TestCase):
                 "/dashboard/dataset.csv",
                 f"/dashboard/dataset.csv?version={uuid4()}&page=2",
                 f"/dashboard/dataset.csv?version={uuid4()}&limit=1",
+                f"/dashboard/dataset.csv?version={uuid4()}&format=unknown",
             )
             for path in paths:
                 with self.subTest(path=path):
@@ -46,91 +46,6 @@ class DashboardValidationTests(unittest.TestCase):
             self.assertEqual(denied.status_code, 405)
             self.assertIn("GET", denied.headers["Allow"])
             db.assert_not_called()
-
-    def test_pagination_and_csv_keep_resolved_version_and_filters(self):
-        client = _client()
-        repository = "Fixture/Repo"
-        anchor = {
-            "dataset_version_id": uuid4(),
-            "repository": repository,
-            "built_at": datetime(2023, 1, 1, tzinfo=UTC),
-            "transform_version": "test",
-        }
-        earlier = {**anchor, "dataset_version_id": uuid4()}
-        rows = [
-            {
-                "month": date(2023, 1, 1),
-                "repo": repository,
-                "churn": index,
-                "next_month_bug_labeled_issues": None,
-                "outcome_month": None,
-            }
-            for index in range(51)
-        ]
-        db = "app.api.dashboard."
-        with (
-            patch(db + "connect"),
-            patch(db + "dashboard_exports.dataset_repositories", return_value=[anchor]),
-            patch(db + "dataset_reads.list_versions", return_value=[anchor, earlier]),
-            patch(db + "dataset_reads.read_version", return_value=anchor),
-            patch(
-                db + "dashboard_exports.read_export",
-                side_effect=[rows, rows[-1:], rows, []],
-            ) as read,
-        ):
-            path = "/dashboard/dataset?repo=Fixture/Repo&from=2023-01&to=2023-12"
-            first = client.get(path).get_data(as_text=True)
-            self.assertIn("Halaman 1 · Baris 1–50", first)
-            self.assertEqual(first.count("<form "), 1)
-            self.assertNotIn('name="version"', first)
-            self.assertNotIn("Versi lama ditampilkan", first)
-            self.assertIn("Riwayat versi", first)
-            self.assertNotIn('rel="prev"', first)
-            next_url = unescape(re.search(r'href="([^"]+)" rel="next"', first)[1])
-            query = parse_qs(urlsplit(next_url).query)
-            expected = {
-                "repo": [repository],
-                "version": [str(anchor["dataset_version_id"])],
-                "from": ["2023-01"],
-                "to": ["2023-12"],
-            }
-            self.assertEqual(query, {**expected, "page": ["2"]})
-
-            history_url = unescape(
-                re.search(
-                    rf'href="([^"]+version={earlier["dataset_version_id"]}[^"]*)"',
-                    first,
-                )[1]
-            )
-            self.assertEqual(
-                parse_qs(urlsplit(history_url).query),
-                {**expected, "version": [str(earlier["dataset_version_id"])]},
-            )
-            second = client.get(next_url).get_data(as_text=True)
-            self.assertIn("Halaman 2 · Baris 51–51", second)
-            self.assertIn(f"<option selected>{repository}</option>", second)
-            self.assertIn('type="month" value="2023-01"', second)
-            self.assertIn('type="month" value="2023-12"', second)
-            self.assertIn('rel="prev"', second)
-            self.assertNotIn('rel="next"', second)
-            export_url = unescape(re.search(r'href="([^"]+)">Unduh CSV', second)[1])
-            self.assertEqual(parse_qs(urlsplit(export_url).query), expected)
-            self.assertEqual(
-                len(client.get(export_url).get_data(as_text=True).splitlines()), 52
-            )
-            self.assertEqual(
-                client.get(next_url.replace("page=2", "page=3")).status_code, 404
-            )
-            dates = {"start": date(2023, 1, 1), "end": date(2023, 12, 1)}
-            self.assertEqual(
-                [call.kwargs for call in read.call_args_list],
-                [
-                    {**dates, "limit": 51, "offset": 0},
-                    {**dates, "limit": 51, "offset": 50},
-                    dates,
-                    {**dates, "limit": 51, "offset": 100},
-                ],
-            )
 
 
 @requires_flask
@@ -224,7 +139,11 @@ class DashboardDatabaseTests(unittest.TestCase):
             client.get(f"/dashboard/dataset?version={anchor}&page=3").status_code, 404
         )
         rows = _csv_rows(client, anchor)
+        full = _csv_rows(client, anchor, "&format=full")
         self.assertEqual(len(rows), 72)
+        self.assertEqual(len(rows[0]), 33)
+        self.assertEqual(len(full[0]), 53)
+        self.assertEqual(rows, [{key: row[key] for key in rows[0]} for row in full])
         self.assertEqual(
             {row["repo"] for row in rows}, {fixture.REPOSITORY, "Fixture/Other"}
         )

@@ -45,6 +45,15 @@ def check_keys(args: MultiDict, allowed: set[str]) -> None:
         raise BadRequest("Parameter query tidak dikenal atau berulang")
 
 
+def log_kinds(args: MultiDict, allowed: set[str], kinds: dict[str, str]) -> list[str]:
+    args = args.copy()
+    selected = args.poplist("kind")
+    check_keys(args, allowed)
+    if len(selected) != len(set(selected)) or set(selected) - kinds.keys():
+        raise BadRequest("Kategori log tidak valid.")
+    return selected
+
+
 def _pagination(args: MultiDict) -> dict:
     return {
         "limit": _integer(args, "limit", _DEFAULT_LIMIT, 1, _MAX_LIMIT),

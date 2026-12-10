@@ -76,32 +76,40 @@ class BatchDashboardTests(unittest.TestCase):
             self.db.isolation_level, psycopg.IsolationLevel.REPEATABLE_READ
         )
 
-    def test_updates_limit_cursor_and_terminal_batch(self):
+    def test_terminal_detail_and_multiselect(self):
         self.reads.batch_summary.return_value = {**_BATCH, "finished_at": _NOW}
-        cursor = int(_LOG["id"])
-        self.reads.batch_logs.return_value = [
-            {**_LOG, "id": str(cursor + i)} for i in range(1, 102)
-        ]
-        response = self.client.get(f"{_PATH}/updates?after={cursor}&page=2")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers["Cache-Control"], "no-store")
-        state = response.json
-        self.assertTrue(state["more_logs"])
-        self.assertEqual(len(state["logs"]), 100)
-        self.assertEqual(state["after"], str(cursor + 100))
-        self.assertEqual(state["batch"]["finished_at"], _NOW.isoformat())
-        self.assertEqual(state["batch"]["status_label"], "Selesai dengan kegagalan")
+        self.reads.latest_log_id.return_value = _LOG["id"]
+        detail = self.client.get(f"{_PATH}?page=2&kind=completed&kind=failed")
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn('data-done="yes"', detail.text)
+        self.assertIn('data-limit="200"', detail.text)
+        self.assertIn('value="completed" checked', detail.text)
+        self.assertIn('value="failed" checked', detail.text)
+        self.assertNotIn('value="progress" checked', detail.text)
+        self.assertIn("kind=completed&amp;kind=failed", detail.text)
+        self.assertIn("Batch selesai. Log tidak lagi diperbarui.", detail.text)
         self.reads.batch_logs.assert_called_once_with(
-            self.db, _BATCH_ID, after=cursor, limit=101
+            self.db, _BATCH_ID, after=0, limit=200, kinds=["completed", "failed"]
         )
         self.reads.batch_jobs.assert_called_once_with(
             self.db, _BATCH_ID, limit=50, offset=50
         )
 
+    def test_filtered_updates_advance_cursor_past_unmatched_logs(self):
+        cursor = int(_LOG["id"])
         self.reads.batch_logs.return_value = []
-        state = self.client.get(f"{_PATH}/updates?after={cursor}").json
+        self.reads.latest_log_id.return_value = str(cursor + 1)
+        response = self.client.get(f"{_PATH}/updates?after={cursor}&kind=failed")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual(response.json["logs"], [])
+        self.assertEqual(response.json["after"], str(cursor + 1))
+        self.reads.batch_logs.assert_called_once_with(
+            self.db, _BATCH_ID, after=cursor, limit=200, kinds=["failed"]
+        )
+        self.reads.latest_log_id.return_value = str(cursor - 1)
+        state = self.client.get(f"{_PATH}/updates?after={cursor}&kind=failed").json
         self.assertEqual(state["after"], str(cursor))
-        self.assertFalse(state["more_logs"])
 
     def test_invalid_inputs_do_not_query_the_database(self):
         for query in (
@@ -111,6 +119,8 @@ class BatchDashboardTests(unittest.TestCase):
             "page=0",
             "limit=1000",
             "after=٢",
+            "kind=timeout",
+            "kind=failed&kind=failed",
         ):
             with self.subTest(query=query):
                 response = self.client.get(f"{_PATH}/updates?{query}")

@@ -109,6 +109,11 @@ tbody small { font-weight: 400; }
 .primary:active { background: var(--primary-press); }
 
 .run-history a { width: 100%; }
+.log-filter { display: flex; flex-wrap: wrap; gap: .25rem .5rem; min-width: 0; margin: .65rem 0 0; padding: .25rem 0 0; border: 0; }
+.log-filter label { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; margin: 0; padding-inline: .4rem; cursor: pointer; }
+.log-filter label:hover { background: var(--hover); }
+.log-filter label:active { background: var(--press); }
+.log-filter input { width: 1rem; min-height: 0; margin: 0; }
 .run-log {
   max-block-size: 24rem;
   overflow: auto;
@@ -122,5 +127,4 @@ tbody small { font-weight: 400; }
 .run-log time { color: var(--muted); }
 .run-log span { white-space: pre-wrap; }
 #run-updates-status { min-block-size: 1.5em; }
-#run-pause[aria-disabled] { color: var(--muted); background: var(--surface); cursor: not-allowed; }
 #batch-run table th:first-child { width: 70%; }

@@ -49,15 +49,40 @@ def batch_jobs(db, batch_id: UUID, *, limit: int, offset: int) -> list[dict]:
     ).fetchall()
 
 
-def batch_logs(db, batch_id: UUID, *, after: int, limit: int) -> list[dict]:
-    return db.execute(
+def latest_log_id(db, batch_id: UUID) -> str | None:
+    row = db.execute(
+        "SELECT id::text AS cursor FROM pipeline.batch_logs "
+        "WHERE batch_id = %s ORDER BY pipeline.batch_logs.id DESC LIMIT 1",
+        (batch_id,),
+    ).fetchone()
+    return row["cursor"] if row else None
+
+
+def batch_logs(
+    db, batch_id: UUID, *, after: int, limit: int, kinds: list[str] | None = None
+) -> list[dict]:
+    rows = db.execute(
         """
         SELECT log.id::text AS id, log.position, job.repository, log.logged_at,
-               left(log.message, 1000) AS message
+               log.message
         FROM pipeline.batch_logs AS log
         JOIN pipeline.batch_jobs AS job USING (batch_id, position)
-        WHERE log.batch_id = %s AND log.id > %s
-        ORDER BY log.id LIMIT %s
+        CROSS JOIN LATERAL (
+            SELECT CASE
+                WHEN starts_with(log.message, 'completed (') THEN 'completed'
+                WHEN log.message ~ '^failed [(][^)]*[)]: Retry budget of [0-9]+s exhausted:'
+                    THEN 'retry_exhausted'
+                WHEN starts_with(log.message, 'failed (') THEN 'failed'
+                WHEN starts_with(log.message, %s) OR log.message ~ (
+                    '^[^ ]+ (month=[^ ]+ )?state=(git_retry|github_network_retry|github_http_retry'
+                    || '|github_rate_limit|github_cooldown|retry_recovered)( |$)'
+                ) THEN 'retry'
+                ELSE 'progress'
+            END AS kind
+        ) AS category
+        WHERE log.batch_id = %s AND log.id > %s AND (%s OR category.kind = ANY(%s))
+        ORDER BY log.id DESC LIMIT %s
         """,
-        (batch_id, after, limit),
+        (f"{constants.WORKER_WAIT_STAGE} ", batch_id, after, not kinds, kinds, limit),
     ).fetchall()
+    return rows[::-1]

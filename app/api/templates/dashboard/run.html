@@ -2,8 +2,9 @@
 {% block title %}Run {{ (batch.id|string)[:8] }} · Pipeline GitHub K4{% endblock %}
 {% block content %}
 <h1>Run <code>{{ (batch.id|string)[:8] }}</code></h1>
-<div id="batch-run" data-url="{{ url_for('dashboard.run_updates', batch_id=batch.id, page=page) }}"
-     data-after="{{ after }}" data-done="{{ 'yes' if batch.finished_at and not more_logs else 'no' }}">
+{% set filter_args = {'kind': selected_kinds} if selected_kinds else {} %}
+<div id="batch-run" data-url="{{ url_for('dashboard.run_updates', batch_id=batch.id, page=page, **filter_args) }}"
+     data-after="{{ after }}" data-limit="{{ log_limit }}" data-done="{{ 'yes' if batch.finished_at else 'no' }}">
   <p class="muted"><code>{{ batch.id }}</code></p>
   <p class="muted">Dikirim <time datetime="{{ batch.submitted_at.isoformat() }}">{{ batch.submitted_at.isoformat(timespec='seconds') }}</time> · Maks. {{ batch.workers }} worker · Jatah retry {{ batch.retry_seconds }} detik</p>
   <p class="muted">Mulai <span id="run-started">{{ batch.started_at.isoformat(timespec='seconds') if batch.started_at else 'Belum mulai' }}</span> · Selesai <span id="run-finished">{{ batch.finished_at.isoformat(timespec='seconds') if batch.finished_at else 'Belum selesai' }}</span></p>
@@ -17,9 +18,19 @@
       <h2 id="run-log-heading">Log run</h2>
       <button id="run-pause" type="button" hidden>Jeda pembaruan</button>
     </div>
-    <p class="muted" id="run-updates-status" role="status">{% if batch.finished_at and not more_logs %}Semua log telah dimuat.{% endif %}</p>
-    <p class="muted" id="run-empty-log"{% if logs %} hidden{% endif %}>Belum ada log untuk run ini.</p>
-    <p class="muted" id="run-trimmed" hidden>Hanya 500 entri terakhir yang ditampilkan.</p>
+    <form method="get" action="{{ url_for('dashboard.run', batch_id=batch.id) }}">
+      {% if page > 1 %}<input type="hidden" name="page" value="{{ page }}">{% endif %}
+      <fieldset class="log-filter">
+        <legend>Jenis log</legend>
+        {% for kind, label in log_kinds.items() %}
+        <label><input type="checkbox" name="kind" value="{{ kind }}"{% if kind in selected_kinds %} checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+        <button type="submit">Terapkan</button>
+      </fieldset>
+    </form>
+    <p class="muted">Maksimal {{ log_limit }} log terbaru. Tanpa centang, semua jenis ditampilkan.</p>
+    <p class="muted" id="run-updates-status" role="status">{% if batch.finished_at %}Batch selesai. Log tidak lagi diperbarui.{% endif %}</p>
+    <p class="muted" id="run-empty-log"{% if logs %} hidden{% endif %}>{% if selected_kinds %}Belum ada log yang cocok dengan filter.{% else %}Belum ada log untuk run ini.{% endif %}</p>
     <div class="run-log" role="region" aria-labelledby="run-log-heading" tabindex="0">
       <ul id="run-logs">
         {% for log in logs %}
@@ -46,9 +57,9 @@
     {% endif %}
     {% if page > 1 or has_next %}
     <nav class="hint" aria-label="Halaman repositori">
-      {% if page > 1 %}<a href="{{ url_for('dashboard.run', batch_id=batch.id, page=page - 1) }}">Sebelumnya</a>{% endif %}
+      {% if page > 1 %}<a href="{{ url_for('dashboard.run', batch_id=batch.id, page=page - 1, **filter_args) }}">Sebelumnya</a>{% endif %}
       <span class="muted">Halaman {{ page }}</span>
-      {% if has_next %}<a href="{{ url_for('dashboard.run', batch_id=batch.id, page=page + 1) }}">Berikutnya</a>{% endif %}
+      {% if has_next %}<a href="{{ url_for('dashboard.run', batch_id=batch.id, page=page + 1, **filter_args) }}">Berikutnya</a>{% endif %}
     </nav>
     {% endif %}
   </section>

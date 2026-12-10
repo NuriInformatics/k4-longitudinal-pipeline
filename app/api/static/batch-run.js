@@ -1,5 +1,8 @@
 (() => {
   const run = document.getElementById('batch-run');
+  const logList = document.getElementById('run-logs');
+  const logPanel = logList.parentElement;
+  logPanel.scrollTop = logPanel.scrollHeight;
   if (run.dataset.done === 'yes') return;
 
   const url = new URL(run.dataset.url, window.location.href);
@@ -8,11 +11,8 @@
   const started = document.getElementById('run-started');
   const finished = document.getElementById('run-finished');
   const status = document.getElementById('run-updates-status');
-  const logList = document.getElementById('run-logs');
-  const logPanel = logList.parentElement;
   const empty = document.getElementById('run-empty-log');
-  const trimmed = document.getElementById('run-trimmed');
-  const maxEntries = 500;
+  const maxEntries = Number(run.dataset.limit);
   let after = run.dataset.after;
   let timer;
   let pending = false;
@@ -41,10 +41,7 @@
     }
     logList.append(entries);
     empty.hidden = true;
-    while (logList.childElementCount > maxEntries) {
-      logList.firstElementChild.remove();
-      trimmed.hidden = false;
-    }
+    while (logList.childElementCount > maxEntries) logList.firstElementChild.remove();
     if (atEnd) logPanel.scrollTop = logPanel.scrollHeight;
   }
 
@@ -74,15 +71,9 @@
       }
       appendLogs(logs);
       after = state.after;
-      done = Boolean(batch.finished_at) && !state.more_logs;
-      if (done) {
-        setText(status, 'Semua log telah dimuat.');
-        pause.setAttribute('aria-disabled', 'true');
-        setText(pause, 'Pembaruan selesai');
-      } else {
-        setText(status, state.more_logs ? 'Memuat log berikutnya…' : 'Pembaruan otomatis aktif.');
-        if (state.more_logs) delay = 1000;
-      }
+      done = Boolean(batch.finished_at);
+      setText(status, done ? 'Batch selesai. Log tidak lagi diperbarui.' : 'Pembaruan otomatis aktif.');
+      if (done) pause.hidden = true;
     } catch {
       if (!paused) setText(status, 'Pembaruan gagal. Mencoba lagi dalam 10 detik.');
       delay = 10000;

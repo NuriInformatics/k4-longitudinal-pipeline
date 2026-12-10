@@ -59,8 +59,11 @@
 </nav>
 {% endif %}
 <div class="row hint">
-  <p class="muted" id="reading-note">CSV mencakup semua baris sesuai filter, termasuk metrik kode, aktivitas, cakupan, serta sumber tiap baris.</p>
-  <a class="primary" href="{{ url_for('dashboard.export', **selection) }}">Unduh CSV</a>
+  <p class="muted" id="reading-note">Kedua CSV mencakup semua baris sesuai filter. CSV ringkas memuat fitur UTS dan riset; CSV lengkap juga memuat metadata, cakupan, dan detail audit.</p>
+  <nav aria-label="Unduhan dataset">
+    <a class="primary" href="{{ url_for('dashboard.export', **selection) }}">Unduh CSV ringkas</a>
+    <a href="{{ url_for('dashboard.export', format='full', **selection) }}">Unduh CSV lengkap</a>
+  </nav>
 </div>
 {% else %}
   <p class="panel hint">Tidak ada baris untuk versi dan rentang bulan ini.</p>

@@ -1,12 +1,10 @@
-import csv
-import io
 import re
 from uuid import UUID
 
-from flask import Blueprint, abort, jsonify, make_response, render_template, request
+from flask import Blueprint, abort, jsonify, render_template, request
 from psycopg import IsolationLevel
 
-from app.api import filters
+from app.api import dataset_csv, filters
 from app.database import batch_reads
 from app.database import dashboard as reads
 from app.database.connection import connect
@@ -15,7 +13,14 @@ from app.helpers import constants
 
 bp = Blueprint("dashboard", __name__)
 _PAGE_SIZE = 50
-_LOG_PAGE_SIZE = 100
+_LOG_LIMIT = 200
+_LOG_KINDS = {
+    "completed": "Sukses",
+    "failed": "Gagal lainnya",
+    "retry_exhausted": "Jatah retry habis",
+    "retry": "Retry / Menunggu",
+    "progress": "Progres",
+}
 _STATUS = {
     "queued": "Menunggu",
     "pending": "Menunggu",
@@ -110,23 +115,30 @@ def runs():
 
 @bp.get("/dashboard/runs/<uuid:batch_id>")
 def run(batch_id: UUID):
-    filters.check_keys(request.args, {"page"})
+    kinds = filters.log_kinds(request.args, {"page"}, _LOG_KINDS)
     page = _page_number()
-    state = _batch_state(batch_id, page, after=0)
-    return render_template("dashboard/run.html", **state, page=page)
+    state = _batch_state(batch_id, page, after=0, kinds=kinds)
+    return render_template(
+        "dashboard/run.html",
+        **state,
+        page=page,
+        log_kinds=_LOG_KINDS,
+        selected_kinds=kinds,
+        log_limit=_LOG_LIMIT,
+    )
 
 
 @bp.get("/dashboard/runs/<uuid:batch_id>/updates")
 def run_updates(batch_id: UUID):
-    filters.check_keys(request.args, {"after", "page"})
+    kinds = filters.log_kinds(request.args, {"after", "page"}, _LOG_KINDS)
     page = _page_number()
     after = request.args.get("after", "0")
     if not re.fullmatch(r"0|[1-9][0-9]{0,18}", after) or int(after) > 2**63 - 1:
         abort(400, description="Kursor log tidak valid.")
-    return jsonify(_batch_state(batch_id, page, after=int(after)))
+    return jsonify(_batch_state(batch_id, page, after=int(after), kinds=kinds))
 
 
-def _batch_state(batch_id: UUID, page: int, *, after: int) -> dict:
+def _batch_state(batch_id: UUID, page: int, *, after: int, kinds: list[str]) -> dict:
     with connect() as db:
         db.read_only = True
         # The terminal flag and final log page must come from the same snapshot.
@@ -140,16 +152,15 @@ def _batch_state(batch_id: UUID, page: int, *, after: int) -> dict:
         if page > 1 and not jobs:
             abort(404, description="Halaman pekerjaan tidak tersedia.")
         logs = batch_reads.batch_logs(
-            db, batch_id, after=after, limit=_LOG_PAGE_SIZE + 1
+            db, batch_id, after=after, limit=_LOG_LIMIT, kinds=kinds
         )
-    log_page = logs[:_LOG_PAGE_SIZE]
+        cursor = batch_reads.latest_log_id(db, batch_id) if kinds else None
     return {
         "batch": _batch_view(batch),
         "jobs": [{**job, "status_label": _job_status(job)} for job in jobs],
         "has_next": batch["total"] > page * _PAGE_SIZE,
-        "logs": log_page,
-        "more_logs": len(logs) > _LOG_PAGE_SIZE,
-        "after": log_page[-1]["id"] if log_page else str(after),
+        "logs": logs,
+        "after": max(cursor or "0", logs[-1]["id"] if logs else str(after), key=int),
     }
 
 
@@ -213,7 +224,10 @@ def dataset():
 
 @bp.get("/dashboard/dataset.csv")
 def export():
-    repository, version_id, dates = _dataset_args()
+    repository, version_id, dates = _dataset_args(export=True)
+    export_format = request.args.get("format", "compact")
+    if export_format not in {"compact", "full"}:
+        abort(400, description="Format CSV tidak valid.")
     if version_id is None:
         abort(400, description="Pilih versi dataset untuk mengunduh CSV.")
     with connect() as db:
@@ -223,23 +237,7 @@ def export():
         rows = dashboard_exports.read_export(db, included, **dates)
     if not rows:
         abort(404, description="Tidak ada baris untuk diunduh.")
-    out = io.StringIO(newline="")
-    writer = csv.writer(out)
-    writer.writerow(rows[0].keys())
-    for row in rows:
-        writer.writerow(_csv_cell(value) for value in row.values())
-    response = make_response(out.getvalue())
-    response.mimetype = "text/csv"
-    response.headers["Content-Disposition"] = 'attachment; filename="k4-bulanan.csv"'
-    return response
-
-
-def _csv_cell(value):
-    if isinstance(value, str) and value.lstrip().startswith(
-        ("=", "+", "-", "@", "\t", "\r", "\n")
-    ):
-        return "'" + value
-    return value
+    return dataset_csv.download(rows, full=export_format == "full")
 
 
 def _page_number():
@@ -249,9 +247,13 @@ def _page_number():
     return int(value)
 
 
-def _dataset_args(*, paginated=False):
+def _dataset_args(*, paginated=False, export=False):
     allowed = {"repo", "version", "from", "to"}
-    filters.check_keys(request.args, allowed | {"page"} if paginated else allowed)
+    if paginated:
+        allowed.add("page")
+    if export:
+        allowed.add("format")
+    filters.check_keys(request.args, allowed)
     args = request.args.copy()
     for key in list(args):
         if not args[key]:
