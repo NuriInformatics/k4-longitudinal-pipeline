@@ -65,4 +65,4 @@ make down                                  # hentikan stack, data tetap tersimpa
 
 **Hindari `make down db` kecuali memang ingin reset.** Perintah ini menghapus registri, checkpoint, log, dan dataset PostgreSQL.
 
-[Query analisis](sql/analysis/README.md) · [Build laporan](docs/README.md)
+[Query analisis](sql/analysis/README.md) · [Sumber laporan LaTeX](docs/main.tex)
